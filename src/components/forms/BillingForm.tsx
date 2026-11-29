@@ -190,7 +190,7 @@ export default function BillingForm({ onClose, periodMonth, periodStartYear, onP
         })
       });
       const data = await readBillReply(res);
-      setProcessWarning(data.warning || '');
+      setProcessWarning([data.warning, data.later_bills_updated].filter(Boolean).join(' '));
 
       if (singleId) {
         await fetchSingleBill(singleId);

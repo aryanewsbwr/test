@@ -3,7 +3,8 @@ import { fetchPublications, fetchRegions } from '@/lib/publicationsData';
 import { replaceMonthBills } from '@/lib/billCommit';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { refuseWithout } from '@/lib/auth';
-import { calculateBilling, MONTH_NAMES, parseLegacyDateToIso } from '@/lib/billingEngine';
+import { calculateBilling, customerLedger, FY_MONTH_ORDER, MONTH_NAMES, parseLegacyDateToIso } from '@/lib/billingEngine';
+import { ledgerPreviousDue } from '@/lib/billLedger';
 import { getReliableHindiName, storedHindiName } from '@/lib/transliteration';
 import { OLD_MONTH } from '@/lib/oldSoftwareExport';
 import { monthCode } from '@/lib/backupTables';
@@ -157,15 +158,47 @@ async function getSupplements(month: string, year: number | string): Promise<any
 
 
 
-// Bill months saved after this one in the financial year, which runs April to March
-function monthsSavedAfter(month: string, headers: any[]): string[] {
-  const fyPosition = (name: string) => {
-    const index = MONTH_NAMES.findIndex(m => m.slice(0, 3).toLowerCase() === String(name).trim().slice(0, 3).toLowerCase());
-    return index < 0 ? -1 : (index + 9) % 12;
-  };
-  const target = fyPosition(month);
-  const later = headers.filter(h => fyPosition(h.month) > target).map(h => String(h.month).trim());
-  return Array.from(new Set(later));
+// After month M is saved, a customer's LATER saved bills still carry the old previous due. Each one's Balance
+// is worked out again with the same ledger as bill generation (Balance = -previous due, unrounded) and saved
+// only where it changed. Returns the changes and each customer's latest bill Balance (for Cbal).
+async function recomputeLaterBalances(fySuffix: string, month: string, headersBefore: any[]) {
+  const M = FY_MONTH_ORDER[String(month).toLowerCase().trim()];
+  const changes: { customer_id: number; bill_id: number; month: string; from: number; to: number }[] = [];
+  const latest = new Map<number, number>();
+  if (M === undefined) return { changes, latest };
+  const idx = (h: any) => FY_MONTH_ORDER[String(h.month ?? h.Month ?? '').toLowerCase().trim()];
+  const ids = Array.from(new Set(headersBefore.filter(h => (idx(h) ?? -1) > M).map(h => Number(h.customer_id ?? h.Customer_id))));
+  if (ids.length === 0) return { changes, latest };
+
+  // Read again after the save, so month M's new amounts are in the ledger
+  const fresh = await fetchBillsAndReceipts(ids, fySuffix);
+  const hasLineItems = fresh.bills.some((b: any) => b.total_amt !== undefined || b.totalamt !== undefined || b.TotalAmt !== undefined);
+  const wanted = new Set(ids);
+  const byCust = new Map<number, any[]>();
+  for (const h of fresh.billHeaders) {
+    const cid = Number(h.customer_id ?? h.Customer_id);
+    if (!wanted.has(cid)) continue;
+    if (!byCust.has(cid)) byCust.set(cid, []);
+    byCust.get(cid)!.push(h);
+  }
+  for (const cid of ids) {
+    const headers = byCust.get(cid) || [];
+    const ledger = customerLedger(cid, headers, fresh.bills, hasLineItems, fresh.receipts, M);
+    const later = headers.filter(h => (idx(h) ?? -1) > M).sort((a, b) => idx(a) - idx(b));
+    for (const h of later) {
+      const prev = ledgerPreviousDue(ledger.duesTotal, ledger.ledgerBills, ledger.ledgerReceipts, idx(h));
+      const balance = prev !== 0 ? -prev : 0;
+      const stored = Number(h.balance ?? h.Balance ?? 0);
+      const billId = Number(h.bill_id ?? h.Bill_id);
+      if (Math.abs(balance - stored) > 0.005) {
+        const { error } = await supabaseAdmin.from(`billno${fySuffix}`).update({ balance }).eq('bill_id', billId).eq('customer_id', cid);
+        if (error) throw new Error(`Bills saved, but the later ${h.month} bill of #${cid} was not updated: ${error.message}`);
+        changes.push({ customer_id: cid, bill_id: billId, month: String(h.month), from: stored, to: balance });
+      }
+      latest.set(cid, balance);
+    }
+  }
+  return { changes, latest };
 }
 
 async function getMaxBillId(fySuffix: string): Promise<number> {
@@ -612,14 +645,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: `Nothing to bill for customer #${singleId} in ${month}. Any bill already saved was left as it is.` }, { status: 400 });
     }
 
-    // A later month's saved bill still carries this month's old amount in its Previous Due
-    const laterMonths = singleId ? monthsSavedAfter(month, liveCustBillHeaders) : [];
 
     // If commit to live Supabase DB is requested:
     let savedToSupabase = false;
-    let balanceWarning = laterMonths.length > 0
-      ? `This customer's ${laterMonths.join(', ')} bill is already saved and still uses the old amount. Generate it again too.`
-      : '';
+    // Later months already saved are brought up to date after the save (recomputeLaterBalances)
+    let balanceWarning = '';
+    let laterNote = '';
     // A receipt whose Month is not a month name (or Dues) is not hidden: it is reported so it gets corrected
     const oddReceipts = (liveCustReceipts || []).filter((r: any) => !(monthCode(r.month ?? r.Month) in OLD_MONTH));
     if (oddReceipts.length > 0) {
@@ -767,11 +798,29 @@ export async function POST(request: NextRequest) {
         { headers: billnoRows, lines: billRows, deliveries: billdelRows }
       );
 
-      // Each customer's balance after this bill, minus meaning owed, for the dues reports.
+      // A back-dated month: every later saved bill of these customers gets its Balance worked out again
+      // (same ledger), so its previous due includes this month's new amount.
+      let latestBalance = new Map<number, number>();
+      try {
+        const later = await recomputeLaterBalances(fySuffix, month, liveCustBillHeaders || []);
+        latestBalance = later.latest;
+        if (later.changes.length > 0) {
+          const shown = later.changes.slice(0, 10).map(c => `#${c.customer_id} ${c.month} ${c.from} -> ${c.to}`).join(', ');
+          laterNote = `Previous due of ${later.changes.length} later bill(s) updated: ${shown}${later.changes.length > 10 ? ' ...' : ''}`;
+        }
+      } catch (err: any) {
+        balanceWarning = `${balanceWarning ? balanceWarning + ' ' : ''}${err?.message || err}`;
+      }
+
+      // Each customer's balance after their LATEST bill (minus meaning owed), for the dues reports.
       // The bills are already saved, so a failure here is reported instead of undoing them.
-      // An older month's bill must not replace the balance from the customer's latest bill.
-      for (let i = 0; i < result.bills.length && laterMonths.length === 0; i += 1000) {
-        const balances = result.bills.slice(i, i + 1000).map(b => ({ customer_id: b.customer_id, cbal: Number(b.db_billno_item?.Balance ?? b.db_billno_item?.balance ?? 0) }));
+      for (let i = 0; i < result.bills.length; i += 1000) {
+        const balances = result.bills.slice(i, i + 1000).map(b => ({
+          customer_id: b.customer_id,
+          cbal: latestBalance.has(Number(b.customer_id))
+            ? latestBalance.get(Number(b.customer_id))!
+            : Number(b.db_billno_item?.Balance ?? b.db_billno_item?.balance ?? 0)
+        }));
         const { error } = await supabaseAdmin.from('customer').upsert(balances, { onConflict: 'customer_id' });
         if (error) balanceWarning = `Bills saved, but customer balances were not updated: ${error.message}`;
       }
@@ -791,7 +840,8 @@ export async function POST(request: NextRequest) {
       saved_to_supabase: savedToSupabase,
       saved_billno_count: savedBillnoCount,
       saved_bill_items_count: savedBillItemsCount,
-      ...(balanceWarning ? { warning: balanceWarning } : {})
+      ...(balanceWarning ? { warning: balanceWarning } : {}),
+      ...(laterNote ? { later_bills_updated: laterNote } : {})
     });
   } catch (error: any) {
     console.error('Bill route failed:', error);
