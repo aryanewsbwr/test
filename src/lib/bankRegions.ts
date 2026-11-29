@@ -9,7 +9,7 @@ import { HAWKER_CODES } from './bankMilan';
 export type SinceReceipt = { no: string; day: string; amount: number; by: string; month: string };
 type Line = {
   key: string; day: string; amount: number; cid: number; name: string; sure: boolean; region: string; regionNo: number;
-  receipt: string; hawker: string; others: SinceReceipt[];
+  receipt: string; hawker: string; others: SinceReceipt[]; hw: string;
 };
 
 const esc = (s: any) => String(s ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]!));
@@ -17,7 +17,17 @@ const money = (n: number) => Number(n || 0).toLocaleString('en-IN', { maximumFra
 const dm = (iso: string) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}`;
 const hawkerName = (code: string) => (code ? HAWKER_CODES[code.toLowerCase()] || code : 'ऑफिस (हॉकर तय नहीं)');
 
-export function regionsHtml(rows: RegisterRow[], receipts: Record<string, SinceReceipt[]>, regionOf: (cid: number) => { no: number; name: string }, todayIso: string): string {
+export function regionsHtml(rows: RegisterRow[], receipts: Record<string, SinceReceipt[]>, regionOf: (cid: number) => { no: number; name: string }, todayIso: string,
+  usual: Record<string, string> = {}, regionUsual: Record<string, string> = {}): string {
+  // His rule for the हॉकर a payment belongs to (final.py): who usually collects from the customer (not the
+  // shop), else the credit's own hawker if not the shop, else who usually collects in the region, else the office
+  const OFFICE = 'ऑफिस (हॉकर तय नहीं)';
+  const hawkerFor = (cid: number, code: string, reg: number) => {
+    if (usual[cid]) return usual[cid];
+    const own = code && code !== 'duka' ? HAWKER_CODES[code] || code : '';
+    if (own) return own;
+    return regionUsual[reg] || OFFICE;
+  };
   // Every credit (or split part) that has its customer, confirmed or suggested ("?")
   const lines: Line[] = [];
   const hasParts = new Set(rows.filter(r => r.parent_key).map(r => r.parent_key));
@@ -31,7 +41,8 @@ export function regionsHtml(rows: RegisterRow[], receipts: Record<string, SinceR
     lines.push({
       key: r.key, day: r.credit_date, amount: Number(r.amount), cid, name: sure ? confirmedName(r) : (r.suggest_name || ''), sure,
       region: rg.name, regionNo: rg.no, receipt, hawker: String(r.hawker || '').toLowerCase(),
-      others: (receipts[cid] || []).filter(x => x.no !== receipt)
+      others: (receipts[cid] || []).filter(x => x.no !== receipt),
+      hw: hawkerFor(cid, String(r.hawker || '').toLowerCase(), rg.no)
     });
   }
   const other = (l: Line) => l.others.map(o => `${esc(o.no)} ${esc(o.by)} ${dm(o.day)} ₹${money(o.amount)} (${esc(o.month)})`).join('<br>');
@@ -42,10 +53,11 @@ export function regionsHtml(rows: RegisterRow[], receipts: Record<string, SinceR
   const byDate = (a: Line, b: Line) => a.day.localeCompare(b.day) || a.name.localeCompare(b.name, 'hi');
   const byName = (a: Line, b: Line) => a.name.localeCompare(b.name, 'hi') || a.day.localeCompare(b.day);
   const regions = Array.from(group(lines, l => l.regionNo)).sort((a, b) => a[0] - b[0]);
-  const hawkerOrder = ['sala', 'para', 'jagd', 'nemi', 'pawa', 'swap', 'duka'];
-  const hawkers = Array.from(group(lines, l => l.hawker)).sort((a, b) => {
+  const hawkerOrder = ['Salam', 'Paras', 'Jagdish', 'Nemi Nath Ji', 'PawanKaluDada'];
+  const hawkers = Array.from(group(lines, l => l.hw)).sort((a, b) => {
     const i = hawkerOrder.indexOf(a[0]), j = hawkerOrder.indexOf(b[0]);
-    return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) || String(a[0]).localeCompare(String(b[0]));
+    const ai = a[0] === OFFICE ? 999 : i < 0 ? 99 : i, bj = b[0] === OFFICE ? 999 : j < 0 ? 99 : j;
+    return ai - bj || String(a[0]).localeCompare(String(b[0]));
   });
 
   // 1 सारांश
@@ -56,7 +68,7 @@ ${regions.map(([no, list]) => sumRow(String(no || ''), list[0].region || '(Regio
 <tr class="tot"><td>कुल</td><td></td><td class="r">${all.n}</td><td class="r">${money(all.amt)}</td><td class="r">${all.done}</td><td class="r">${all.n - all.done}</td><td class="r">${all.warn}</td></tr>
 </tbody></table>
 <table style="margin-top:5mm"><thead><tr><th>हॉकर</th><th></th><th>UPI भुगतान</th><th>राशि ₹</th><th>रसीद कटी</th><th>रसीद बाकी</th><th>⚠ दूसरी रसीद भी</th></tr></thead><tbody>
-${hawkers.map(([code, list]) => sumRow(hawkerName(code), '', list)).join('')}</tbody></table>`;
+${hawkers.map(([hw, list]) => sumRow(hw, '', list)).join('')}</tbody></table>`;
 
   // 2 and 3: Region वार (by name / by date)
   const regionView = (sorter: (a: Line, b: Line) => number) => regions.map(([no, list]) => {
@@ -73,7 +85,7 @@ ${[...list].sort(sorter).map((l, i) => `<tr><td>${i + 1}</td><td class="hn">${na
 <thead><tr><th>क्र.</th><th>UPI तारीख</th><th>ग्राहक का नाम</th><th>ID</th>${withRegion ? '<th>Region</th>' : ''}<th>राशि ₹</th><th>रसीद (हॉकर)</th><th>⚠ दूसरी रसीद भी?</th></tr></thead><tbody>
 ${[...list].sort(byDate).map((l, i) => `<tr><td>${i + 1}</td><td>${dm(l.day)}</td><td class="hn">${nameCell(l)}</td><td>${l.cid}</td>${withRegion ? `<td>${l.regionNo || ''} ${esc(l.region)}</td>` : ''}<td class="r">${money(l.amount)}</td><td>${recCell(l)}</td><td class="warn">${other(l)}</td></tr>`).join('')}
 </tbody></table>`;
-  const hawkerHead = (code: string, list: Line[]) => { const s = stats(list); return `हॉकर: ${esc(hawkerName(code))} — UPI भुगतान: ${s.n}, कुल ₹${money(s.amt)}, रसीद बाकी: ${s.n - s.done}`; };
+  const hawkerHead = (hw: string, list: Line[]) => { const s = stats(list); return `हॉकर: ${esc(hw)} — UPI भुगतान: ${s.n}, कुल ₹${money(s.amt)}, रसीद बाकी: ${s.n - s.done}`; };
   const hawkerView = hawkers.map(([code, list]) => `<div class="block"><h2>${hawkerHead(code, list)}</h2>${hawkerTable(list, true)}</div>`).join('');
 
   // 5: हॉकर → Region → तारीख

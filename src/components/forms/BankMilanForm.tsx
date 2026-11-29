@@ -201,7 +201,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
       }
       const names = new Map((all || []).map(c => [c.customer_id, c.region]));
       setMsg(null);
-      openHtml(regionsHtml(a.rows || [], b.receipts || {}, cid => ({ no: regionNo.get(cid) || 0, name: names.get(cid) || '' }), isoDay(new Date())));
+      openHtml(regionsHtml(a.rows || [], b.receipts || {}, cid => ({ no: regionNo.get(cid) || 0, name: names.get(cid) || '' }), isoDay(new Date()), b.usual || {}, b.region_usual || {}));
     } catch (err: any) { setMsg({ text: err.message, error: true }); }
   };
 

@@ -143,22 +143,32 @@ async function receiptsSince() {
   const names = new Map((collect as any[]).map(c => [Number(c.Collect_id ?? c.collect_id), String(c.name || '').trim()]));
   const books = [...(issues as any[])].sort((a, b) => Number(a.sno || 0) - Number(b.sno || 0));
   const out: Record<string, { no: string; day: string; amount: number; by: string; month: string }[]> = {};
+  // Who usually collects from a customer, and in a region: the collector on most of their receipts (not the shop)
+  const { byId } = await customers();
+  const perCust = new Map<number, Map<string, number>>(), perRegion = new Map<number, Map<string, number>>();
+  const count = (m: Map<number, Map<string, number>>, k: number, name: string) => { const c = m.get(k) || new Map<string, number>(); c.set(name, (c.get(name) || 0) + 1); m.set(k, c); };
   for (const r of receipts) {
     const cid = Number(r.customer_id);
-    if (!wanted.has(cid)) continue;
     let x: any = {};
     try { x = JSON.parse(r.remarks || '{}') || {}; } catch { /* plain text */ }
-    const day = receiptDay(x, r.recp_date);
-    if (!day || day < SINCE) continue;
     const no = String(x.manual_rep_no || x.mal_rep_no || '').trim();
     let collect: number | null = null;
     for (const b of books) if (Number(no) >= Number(b.ReceiptFrom) && Number(no) <= Number(b.ReceiptTo)) collect = Number(b.Collect_id);
+    const who = collect ? names.get(collect) || '' : '';
+    if (who && collect !== 7) { count(perCust, cid, who); const reg = Number(byId.get(cid)?.region_id); if (reg) count(perRegion, reg, who); }
+    if (!wanted.has(cid)) continue;
+    const day = receiptDay(x, r.recp_date);
+    if (!day || day < SINCE) continue;
     const list = (out[cid] ||= []);
     const same = list.find(e => e.no === no && no);
     if (same) { same.amount += Number(r.mal_recp_amt || 0); continue; }
-    list.push({ no, day, amount: Number(r.mal_recp_amt || 0), by: collect ? names.get(collect) || '' : String(x.agent || ''), month: String(r.month || '') });
+    list.push({ no, day, amount: Number(r.mal_recp_amt || 0), by: who || String(x.agent || ''), month: String(r.month || '') });
   }
-  return { receipts: out };
+  const top = (m: Map<string, number> | undefined) => (m ? Array.from(m).sort((a, b) => b[1] - a[1])[0]?.[0] || '' : '');
+  const usual: Record<string, string> = {}, regionUsual: Record<string, string> = {};
+  for (const cid of Array.from(wanted)) { const t = top(perCust.get(cid)); if (t) usual[cid] = t; }
+  for (const [reg, m] of Array.from(perRegion)) regionUsual[reg] = top(m);
+  return { receipts: out, usual, region_usual: regionUsual };
 }
 
 const dayGap = (a: string, b: string) => Math.abs((Date.parse(a) - Date.parse(b)) / 86400000);
