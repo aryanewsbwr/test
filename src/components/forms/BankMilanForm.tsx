@@ -235,6 +235,8 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
     for (const r of shown) if (!r.parent_key) m.set(r.credit_date, (m.get(r.credit_date) || 0) + 1);
     return Array.from(m).sort((a, b) => a[0].localeCompare(b[0]));
   }, [shown]);
+  // A date that is no longer in the list (other range or filter) falls back to all dates
+  useEffect(() => { if (day && !days.some(([d]) => d === day)) setDay(''); }, [day, days]);
   const dayRows = useMemo(() => (day ? shown.filter(r => r.credit_date === day) : shown), [shown, day]);
   const dayTotal = dayRows.reduce((s, r) => s + (r.parent_key ? 0 : r.amount), 0);
   const found = picking && all ? searchCustomers(all, picking.text, 8) : [];
@@ -255,19 +257,23 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
 
       <div className="p-2 space-y-2 flex-1 min-h-0 flex flex-col">
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <select value={day} onChange={e => setDay(e.target.value)} className="px-2 py-1 border border-[#7F9DB9] bg-white font-bold rounded">
+            <option value="">सभी तारीखें</option>
+            {days.map(([d, n]) => <option key={d} value={d}>{dmy(d)} ({n})</option>)}
+          </select>
+          <select value={show} onChange={e => setShow(e.target.value as any)} className="px-2 py-1 border border-[#7F9DB9] bg-white font-bold rounded">
+            <option value="pending">बाकी + जाँचें</option>
+            <option value="all">सब</option>
+            <option value="ok">पक्के</option>
+            {UPI_RECEIPTS_ON && <option value="norec">पक्के, रसीद बाकी</option>}
+            <option value="out">डेटाबेस से बाहर</option>
+          </select>
           {fileButton('⬆ PNB स्टेटमेंट (CSV)', uploadPnb, 'PNB ONE BIZ से डाउनलोड किया CSV स्टेटमेंट')}
           {fileButton('⬆ PhonePe स्टेटमेंट (CSV)', uploadPhonePe, 'PhonePe Business का CSV — भेजने वाले का पूरा नाम जोड़ता है')}
           <span className="font-bold text-[#800000] ml-2">तारीख</span>
           <DateInput value={from} onValue={v => setFrom(v)} className="px-1 border border-[#7F9DB9] bg-white" />
           <span>से</span>
           <DateInput value={to} onValue={v => setTo(v)} className="px-1 border border-[#7F9DB9] bg-white" />
-          <select value={show} onChange={e => setShow(e.target.value as any)} className="px-1 py-0.5 border border-[#7F9DB9] bg-white font-bold">
-            <option value="pending">बाकी (ग्राहक पक्का नहीं)</option>
-            <option value="all">सभी जमा</option>
-            <option value="ok">पक्के</option>
-            {UPI_RECEIPTS_ON && <option value="norec">पक्के, रसीद बाकी</option>}
-            <option value="out">डेटाबेस से बाहर</option>
-          </select>
           <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="नाम, UPI ID, राशि, रसीद खोजें..." className="flex-1 min-w-[160px] px-1.5 py-0.5 border border-[#7F9DB9] bg-white" />
           <button onClick={() => load()} className="px-2 py-1 border border-[#808080] bg-white font-bold cursor-pointer">↻</button>
           <button onClick={() => printSheet(sheetRef.current, `Bank Jama ${dmy(from)} - ${dmy(to)}`)} className="px-2 py-1 bg-[#0A246A] text-white font-bold cursor-pointer">🖨 Print</button>
@@ -296,15 +302,6 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
         )}
 
         <div className="flex-1 min-h-0 flex gap-2">
-          {/* dates in the range, with how many credits each has */}
-          <div className="w-28 shrink-0 overflow-auto bg-white border border-[#808080]" data-noprint>
-            <button onClick={() => setDay('')} className={`block w-full text-left px-2 py-1 font-bold border-b ${day === '' ? 'bg-[#0A246A] text-white' : 'hover:bg-blue-50'}`}>सभी तारीखें</button>
-            {days.map(([d, n]) => (
-              <button key={d} onClick={() => setDay(d)} className={`block w-full text-left px-2 py-0.5 border-b border-slate-100 ${day === d ? 'bg-[#0A246A] text-white' : 'hover:bg-blue-50'}`}>
-                {dmy(d)} <span className={day === d ? 'text-blue-100' : 'text-slate-500'}>({n})</span>
-              </button>
-            ))}
-          </div>
           <div className="flex-1 min-h-0 overflow-auto bg-slate-50 border border-[#808080]">
             <div ref={sheetRef}>
               <div className="px-2 py-1 font-bold text-[13px] text-black bg-white border-b">बैंक जमा: {day ? dmy(day) : `${dmy(from)} से ${dmy(to)}`} — {dayRows.filter(r => !r.parent_key).length} जमा, {rupees(dayTotal)}</div>
