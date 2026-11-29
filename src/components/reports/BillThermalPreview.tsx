@@ -501,8 +501,9 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
           boxShadow: '0 10px 30px rgba(0,0,0,0.18)',
         }}
       >
-        {/* Agency Header (Centered without logo) */}
+        {/* Agency Header: the newspaper-boy logo above the name (also in the WhatsApp picture) */}
         <div className="flex flex-col items-center justify-center mb-2.5 text-center">
+          <img src={BOY_LOGO_B64} alt="" className="h-14 w-auto mb-1" />
           <div className="font-black text-[15px] tracking-tight text-black uppercase leading-tight whitespace-nowrap">
             {company().name}
           </div>

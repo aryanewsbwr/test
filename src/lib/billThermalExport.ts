@@ -193,6 +193,7 @@ export function renderSingleThermalBillHtml(b: BillRecord, printMode: BillPrintM
       
       <!-- Agency Header -->
       <div class="agency-header">
+        <img class="agency-logo" src="${BOY_LOGO_B64}" alt="">
         <div class="agency-name-en">${esc(company().name)}</div>
         <div class="agency-name-hi">${esc(company().hindi_name)}</div>
         <div class="agency-address">${esc(company().address)}</div>
@@ -449,6 +450,13 @@ export const THERMAL_58MM_CSS = `
       margin-bottom: 8px;
       text-align: center;
       width: 100%;
+    }
+
+    .agency-logo {
+      display: block;
+      height: 15mm;
+      width: auto;
+      margin: 0 auto 1mm;
     }
 
     .agency-name-en {
@@ -973,6 +981,7 @@ export function renderThermalReminderHtml(r: ReminderSlip): string {
   return `
     <div class="bill-card">
       <div class="agency-header">
+        <img class="agency-logo" src="${BOY_LOGO_B64}" alt="">
         <div class="agency-name-en">${esc(company().name)}</div>
         <div class="agency-name-hi">${esc(company().hindi_name)}</div>
         <div class="agency-address">${esc(company().address)}</div>
