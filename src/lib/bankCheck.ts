@@ -69,8 +69,15 @@ export function buildCheck(input: {
     const t = String(c.receipt_no || '').trim();
     if (isNumber(t) && c.status !== 'out') typedOn.set(t, [...(typedOn.get(t) || []), c]);
   }
+  // One receipt may rightly cover several payments of the same customer (₹5 + ₹150 = receipt ₹155)
+  const fits = (r: SqlReceipt, amount: number) => [r.amount, r.amount + r.less, r.amount - r.less].some(x => Math.abs(x - amount) <= 0.5);
+  const together = new Set<string>();
   for (const [no, list] of Array.from(typedOn)) {
     if (list.length < 2) continue;
+    const cid = Number(list[0].customer_id);
+    const r = byCust.get(cid)?.get(no);
+    const sum = list.reduce((t, c) => t + Number(c.amount), 0);
+    if (r && list.every(c => Number(c.customer_id) === cid) && fits(r, sum)) { list.forEach(c => together.add(c.key)); continue; }
     for (const c of list) out.duplicate.push(row(c, byNo.get(no) || [], `रसीद ${no} ${list.length} जमा पर`));
   }
   const used = new Set(typedOn.keys());
@@ -92,12 +99,12 @@ export function buildCheck(input: {
       if (!r) {
         const other = (byNo.get(typed) || []).filter(x => x.customer_id !== Number(c.customer_id));
         out.diff.push(row({ ...c, amount }, other, other.length ? `रसीद ${typed} किसी और ग्राहक की है (#${other.map(o => o.customer_id).join(', #')})` : `रसीद ${typed} SQL में नहीं (अभी नहीं डली?)`));
-      } else if (Math.abs(r.amount + r.less - amount) > 0.5 && Math.abs(r.amount - amount) > 0.5) {
+      } else if (!together.has(c.key) && !fits(r, amount)) {
         out.diff.push(row({ ...c, amount }, [r], `राशि अलग: बैंक ₹${amount}, रसीद ₹${r.amount}${r.less ? ` + छूट ₹${r.less}` : ''}`));
       }
       continue;
     }
-    const fit = mine.filter(r => !used.has(r.no) && (Math.abs(r.amount - amount) <= 0.5 || Math.abs(r.amount + r.less - amount) <= 0.5));
+    const fit = mine.filter(r => !used.has(r.no) && fits(r, amount));
     if (fit.length === 1) {
       const r = fit[0];
       used.add(r.no);
