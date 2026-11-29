@@ -101,8 +101,10 @@ export async function uploadWhatsAppMedia(
   try {
     const formData = new FormData();
     formData.append('messaging_product', 'whatsapp');
-    formData.append('type', 'image/png');
-    formData.append('file', new Blob([new Uint8Array(imageBuffer)], { type: 'image/png' }), fileName);
+    // The bill picture comes as JPEG from the browser (smaller, faster) or PNG from the server
+    const mime = imageBuffer[0] === 0xff && imageBuffer[1] === 0xd8 ? 'image/jpeg' : 'image/png';
+    formData.append('type', mime);
+    formData.append('file', new Blob([new Uint8Array(imageBuffer)], { type: mime }), fileName);
 
     const res = await fetch(`https://graph.facebook.com/${apiVersion}/${phoneId}/media`, {
       method: 'POST',

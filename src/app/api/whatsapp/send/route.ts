@@ -294,7 +294,8 @@ export async function POST(request: NextRequest) {
     if (Array.isArray(bills) && bills.length > 0) {
       const results: any[] = [];
 
-      for (const b of bills) {
+      // Several bills at a time (each one uploads its picture, sends and logs), so a batch is not one after another
+      const sendOne = async (b: any) => {
         const rawPhone = b.phone;
         if (!rawPhone || rawPhone === '---') {
           results.push({ 
@@ -303,7 +304,7 @@ export async function POST(request: NextRequest) {
             status: 'skipped', 
             reason: 'No phone' 
           });
-          continue;
+          return;
         }
 
         const rawPhones = String(rawPhone).split(',').map((p: string) => p.trim()).filter(Boolean);
@@ -317,7 +318,7 @@ export async function POST(request: NextRequest) {
             status: 'skipped', 
             reason: 'Invalid phone format' 
           });
-          continue;
+          return;
         }
 
         const billMonth = `${b.month || ''} ${b.year || ''}`.trim() || month;
@@ -358,7 +359,7 @@ export async function POST(request: NextRequest) {
               previousDue: textPreviousDue(b),
               totalPayable: Number(b.net_payable || 0),
               billImageBuffer: imageBuffer,
-              imageFileName: `Bill_${b.bill_no || b.customer_id}.png`
+              imageFileName: `Bill_${b.bill_no || b.customer_id}.${imageBuffer[0] === 0xff && imageBuffer[1] === 0xd8 ? 'jpg' : 'png'}`
             };
 
             const res = await sendWhatsAppBillMessage(sendPayload);
@@ -397,7 +398,11 @@ export async function POST(request: NextRequest) {
             });
           }
         }
-      }
+      };
+      const queue = [...bills];
+      await Promise.all(Array.from({ length: Math.min(5, queue.length) }, async () => {
+        for (let b = queue.shift(); b; b = queue.shift()) await sendOne(b);
+      }));
 
       const sentCount = results.filter(r => r.success).length;
       const skippedCount = results.filter(r => r.status === 'skipped').length;

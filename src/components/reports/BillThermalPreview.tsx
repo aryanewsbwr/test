@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { company, billMessage } from '@/lib/companyInfo';
 import { createPortal } from 'react-dom';
 import { Printer, ZoomIn, ZoomOut, ChevronLeft, ChevronRight, Send, CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
-import { toPng } from 'html-to-image';
+import { toJpeg, getFontEmbedCSS } from 'html-to-image';
 import { BillRecord, BillPrintMode, BOY_LOGO_B64 } from '@/lib/bill4in1Export';
 import { getReliableHindiName } from '@/lib/transliteration';
 import { billRoundOff, formatRoundOff, roundToFoxProRule } from '@/lib/billingEngine';
@@ -181,8 +181,8 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
       let imageBase64: string | undefined = undefined;
       if (billCardRef.current) {
         try {
-          imageBase64 = await toPng(billCardRef.current, {
-            quality: 0.98,
+          imageBase64 = await toJpeg(billCardRef.current, {
+            quality: 0.92,
             pixelRatio: 2,
             backgroundColor: '#ffffff'
           });
@@ -279,15 +279,23 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
         try { await (document as any).fonts?.ready; } catch { /* fonts API unavailable */ }
 
         const chunkImages: (string | undefined)[] = [];
+        // The web fonts are read and embedded once for the whole batch, not again for every bill
+        let fontEmbedCSS: string | undefined;
+        const firstEl = captureRefs.current.get(0);
+        if (firstEl) { try { fontEmbedCSS = await getFontEmbedCSS(firstEl); } catch { fontEmbedCSS = undefined; } }
         for (let j = 0; j < chunkBills.length; j++) {
           const el = captureRefs.current.get(j);
           if (!el) { chunkImages[j] = undefined; continue; }
           try {
-            chunkImages[j] = await toPng(el, {
-              quality: 0.98,
+            // JPEG: a fraction of the size of PNG, so the upload to WhatsApp is quicker
+            chunkImages[j] = await toJpeg(el, {
+              quality: 0.92,
               pixelRatio: 2,
-              backgroundColor: '#ffffff'
+              backgroundColor: '#ffffff',
+              ...(fontEmbedCSS ? { fontEmbedCSS } : {})
             });
+            // Let the screen breathe between bills so the page does not freeze
+            await new Promise(r => setTimeout(r, 0));
           } catch (imgErr) {
             console.warn('Could not rasterize bill for bulk WhatsApp send:', imgErr);
             chunkImages[j] = undefined;
