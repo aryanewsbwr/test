@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useWindowActive } from '@/components/MdiWindow';
 import { Plus, Save, Trash2, FileCheck2 } from 'lucide-react';
 import { Publication } from '@/lib/types';
+import DateInput from '@/components/DateInput';
 
 // Transaction > Purchase > कच्चा बिल: a daily diary of the copies that came in.
 // Pick the day, enter each paper's copies, rate and a note (F1 / double-click adds a line, F2 removes
@@ -154,7 +155,7 @@ export default function KachaBillTab({ papers, pubName, isNewspaper, onMakePakka
       <div className="bg-white p-3 vb-box-inset grid grid-cols-3 max-md:grid-cols-1 gap-3 text-sm">
         <label className="block">
           <span className="block font-bold text-slate-800 mb-1">तारीख <span className="font-normal text-slate-600">({dow >= 0 ? HINDI_DAYS[dow] : '-'})</span></span>
-          <input type="date" value={date} onChange={e => setDate(e.target.value)} className="vb-input w-full font-bold text-sm" />
+          <DateInput value={date} onValue={v => setDate(v)} className="vb-input w-full font-bold text-sm" />
         </label>
         <div className="col-span-2 max-md:col-span-1 flex items-end text-xs text-slate-600">
           यह डायरी Purchase रिपोर्ट में नहीं गिनी जाती। असली बिल आने पर &quot;पक्का बिल बनाएँ&quot; दबाएँ।

@@ -93,6 +93,7 @@ export interface Customer {
 
 export interface CustomerDetail {
   sno: number;
+  line_no?: number | null;  // the old software's subscription number (VB6 customer_detail.sno)
   customer_id: number;
   publica_id: number;
   publication_id?: number;

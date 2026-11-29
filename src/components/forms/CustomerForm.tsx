@@ -25,6 +25,7 @@ const phoneFromAddress = (phone: any, hindiAdd: any) => {
   return isMobile(n) ? n : '';
 };
 import { cleanOrTransliterateHindi, englishToHindiPhonetic, transliterateToHindiAsync } from '@/lib/transliteration';
+import DateInput from '@/components/DateInput';
 
 interface Props {
   isOpen?: boolean;
@@ -512,6 +513,7 @@ export default function CustomerForm({
 
       const newSub: CustomerDetail = {
         sno: data.subscription?.sno,
+        line_no: data.subscription?.line_no,
         customer_id: selectedCustId,
         publica_id: pub.publica_id,
         publication_name: pub.public_name,
@@ -1072,9 +1074,12 @@ export default function CustomerForm({
                   </tr>
                 ) : subscriptions.length > 0 ? (
                   (() => {
-                    const displayed = subFilter === 'active'
+                    // In the old software's order: S No is its subscription number (line_no)
+                    const lineOf = (s: CustomerDetail) => { const n = Number((s as any).line_no); return Number.isFinite(n) && (s as any).line_no != null ? n : Infinity; };
+                    const displayed = (subFilter === 'active'
                       ? subscriptions.filter(s => s.is_active !== false && (!s.c_date || s.c_date === '' || s.c_date === '-'))
-                      : subscriptions;
+                      : subscriptions
+                    ).slice().sort((a, b) => (lineOf(a) - lineOf(b)) || (Number(a.sno) - Number(b.sno)));
 
                     if (displayed.length === 0) {
                       return (
@@ -1098,7 +1103,7 @@ export default function CustomerForm({
                               : 'hover:bg-emerald-50/50 text-slate-900'
                           }`}
                         >
-                          <td className="p-1 border-r font-mono text-center">{idx + 1}</td>
+                          <td className="p-1 border-r font-mono text-center">{(sub as any).line_no ?? idx + 1}</td>
                           <td className="p-1 border-r font-bold">
                             <div className="flex items-center gap-1.5">
                               <span className={isDiscontinued ? 'line-through text-slate-500' : 'text-blue-900'}>
@@ -1415,11 +1420,10 @@ export default function CustomerForm({
 
               <div className="flex items-center gap-2">
                 <label htmlFor="insert-sdate" className="w-24 font-bold text-slate-800">St.Dt.</label>
-                <input
+                <DateInput
                   id="insert-sdate"
-                  type="date"
                   value={insertForm.sDate}
-                  onChange={(e) => setInsertForm(f => ({ ...f, sDate: e.target.value }))}
+                  onValue={v => setInsertForm(f => ({ ...f, sDate: v }))}
                   className="flex-1 min-w-0 px-1.5 py-0.5 border border-[#808080] bg-white font-mono"
                 />
               </div>
@@ -1439,11 +1443,10 @@ export default function CustomerForm({
 
               <div className="flex items-center gap-2">
                 <label htmlFor="insert-cdate" className="w-24 font-bold text-slate-800">Cl.Dt. (optional)</label>
-                <input
+                <DateInput
                   id="insert-cdate"
-                  type="date"
                   value={insertForm.cDate}
-                  onChange={(e) => setInsertForm(f => ({ ...f, cDate: e.target.value }))}
+                  onValue={v => setInsertForm(f => ({ ...f, cDate: v }))}
                   className="flex-1 min-w-0 px-1.5 py-0.5 border border-[#808080] bg-white font-mono"
                 />
               </div>
@@ -1489,16 +1492,16 @@ export default function CustomerForm({
             </div>
             <label className="flex items-center gap-2 font-bold text-[#000080]">
               {stopRow.kind === 'temp' ? 'से (From)' : 'किस तारीख से बंद'}
-              <input type="date" autoFocus value={stopRow.date} max={stopRow.kind === 'perm' ? todayLocalIso() : undefined}
-                onChange={e => setStopRow({ ...stopRow, date: e.target.value, error: '' })}
+              <DateInput autoFocus value={stopRow.date} max={stopRow.kind === 'perm' ? todayLocalIso() : undefined}
+                onValue={v => setStopRow({ ...stopRow, date: v, error: '' })}
                 onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); confirmStopDate(); } }}
                 className="px-2 py-1 border border-[#7F9DB9] bg-white text-black font-bold" />
             </label>
             {stopRow.kind === 'temp' && (
               <label className="flex items-center gap-2 font-bold text-[#000080]">
                 तक (To)
-                <input type="date" value={stopRow.to} min={stopRow.date}
-                  onChange={e => setStopRow({ ...stopRow, to: e.target.value, error: '' })}
+                <DateInput value={stopRow.to} min={stopRow.date}
+                  onValue={v => setStopRow({ ...stopRow, to: v, error: '' })}
                   onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); confirmStopDate(); } }}
                   className="px-2 py-1 border border-[#7F9DB9] bg-white text-black font-bold" />
               </label>

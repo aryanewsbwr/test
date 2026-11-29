@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import WhatsAppPaymentsView from './WhatsAppPaymentsView';
 import { useWindowActive } from '@/components/MdiWindow';
 import WaCustomerLink from './WaCustomerLink';
+import DateInput from '@/components/DateInput';
 
 interface WhatsAppRepliesFormProps {
   onClose: () => void;
@@ -111,7 +112,7 @@ export default function WhatsAppRepliesForm({ onClose }: WhatsAppRepliesFormProp
         <div className="flex items-center gap-3 pb-2 border-b text-xs flex-wrap">
           {tab !== 'payments' && <>
           <label className="font-bold text-[#800000]">तारीख</label>
-          <input type="date" value={date} disabled={pendingOnly} onChange={e => setDate(e.target.value)}
+          <DateInput value={date} disabled={pendingOnly} onValue={v => setDate(v)}
             className="px-2 py-1 border border-[#808080] font-bold outline-none disabled:opacity-40" />
           <label className="flex items-center gap-1 font-bold cursor-pointer">
             <input type="checkbox" checked={pendingOnly} onChange={e => { setPendingOnly(e.target.checked); setTab('replies'); }} />

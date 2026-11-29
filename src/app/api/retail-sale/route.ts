@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { refuseWithout } from '@/lib/auth';
-import { fySuffix, previousFySuffix } from '@/lib/financialYear';
+import { fySuffix, fyStartYear, previousFySuffix } from '@/lib/financialYear';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { storedHindiName } from '@/lib/transliteration';
 
@@ -21,15 +21,17 @@ export async function GET(request: NextRequest) {
     const pubMap = new Map<number, any>();
     (dbPubs || []).forEach((p: any) => pubMap.set(Number(p.publica_id), p));
 
-    // 2. Fetch Retail Sales from Supabase tables (retailsale20252026, retailsale20262027, retailsale)
+    // 2. Retail sales of this financial year only (its own table, from 1 April): last year's vouchers are not shown
     const allDbSales: any[] = [];
-    const retailTables = [`retailsale${previousFySuffix()}`, `retailsale${fySuffix()}`, 'retailsale'];
+    const retailTables = [`retailsale${fySuffix()}`];
+    const fyStart = `${fyStartYear()}-04-01`;
     
     for (const tbl of retailTables) {
       try {
         let query = supabase
           .from(tbl)
           .select('*')
+          .gte('vr_date', fyStart)
           .order('retail_id', { ascending: false })
           .limit(limit);
 

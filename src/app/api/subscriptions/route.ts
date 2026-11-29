@@ -60,7 +60,6 @@ export async function GET(request: NextRequest) {
       const hId = s.hawker_id || s.Hawker_id;
       const pub = pubs.find(p => (p.publica_id || p.publication_id) === pId);
       const hw = (hawkers || []).find((h: any) => h.hawker_id === hId);
-      const subSno = s.sno || s.SNo;
       const sDateIso = parseDateToIso(s.s_date || s.S_Date);
 
       // Check explicit close date in subscription
@@ -74,18 +73,20 @@ export async function GET(request: NextRequest) {
         const dPub = d.publica_id !== undefined ? d.publica_id : d.Publica_id;
         if (dPub !== pId && dPub !== 0 && dPub !== null && dPub !== undefined) return false;
 
-        // If discontinue specifies sno, match exact sno
-        const dSno = d.sno || d.SNo;
-        if (dSno && subSno && dSno === subSno) return true;
+        // A stop entry's sno is the old software's subscription number = this row's line_no.
+        // When both are known, the stop belongs to exactly that line and nothing else.
+        const dSno = d.sno ?? d.SNo;
+        const lineNo = s.line_no ?? s.Line_No;
+        if (dSno != null && dSno !== '' && lineNo != null && lineNo !== '') return Number(dSno) === Number(lineNo);
 
         // If discontinue specifies s_date, match exact subscription start date
         const dSDateIso = parseDateToIso(d.s_date || d.S_Date);
         if (dSDateIso && sDateIso && dSDateIso === sDateIso) return true;
 
-        // Re-subscription scope: If discontinue happened BEFORE this subscription started (e.g. stopped 02/08, new start 06/08),
-        // it cannot discontinue this newer subscription!
+        // Re-subscription scope: a line that starts on or after the stop date (e.g. the hawker changed the same day)
+        // is a new subscription that this stop does not cover
         const dFromIso = parseDateToIso(d.temp_from || d.Temp_From);
-        if (dFromIso && sDateIso && sDateIso > dFromIso) return false;
+        if (dFromIso && sDateIso && sDateIso >= dFromIso) return false;
 
         return true;
       });

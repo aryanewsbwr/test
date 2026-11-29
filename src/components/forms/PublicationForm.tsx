@@ -7,6 +7,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Publication, Rate, RateChange, Publisher } from '@/lib/types';
 import { cleanOrTransliterateHindi, transliterateToHindiAsync } from '@/lib/transliteration';
 import { getEffectiveWeekdayRates } from '@/lib/rateEngine';
+import DateInput from '@/components/DateInput';
 
 interface PublicationFormProps {
   onClose: () => void;
@@ -1165,10 +1166,9 @@ export default function PublicationForm({
               <div className="flex items-center gap-3 font-bold text-slate-800 text-xs pt-1 border-t border-slate-200">
                 <div className="flex items-center gap-1.5">
                   <span>Closed From:</span>
-                  <input 
-                    type="date" 
+                  <DateInput 
                     value={closedFrom} 
-                    onChange={(e) => setClosedFrom(e.target.value)} 
+                    onValue={v => setClosedFrom(v)} 
                     className="px-1.5 py-0.5 border border-slate-400 bg-white text-xs font-mono font-bold text-blue-900"
                   />
                 </div>
@@ -1179,10 +1179,9 @@ export default function PublicationForm({
                       2099-12-31 (Permanent / स्थाई)
                     </span>
                   ) : (
-                    <input 
-                      type="date" 
+                    <DateInput 
                       value={closedTo} 
-                      onChange={(e) => setClosedTo(e.target.value)} 
+                      onValue={v => setClosedTo(v)} 
                       className="px-1.5 py-0.5 border border-slate-400 bg-white text-xs font-mono font-bold text-blue-900"
                     />
                   )}

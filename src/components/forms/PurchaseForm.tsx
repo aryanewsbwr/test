@@ -7,6 +7,7 @@ import { Publisher, Publication } from '@/lib/types';
 import { cleanOrTransliterateHindi } from '@/lib/transliteration';
 import { getPublicationPeriodicityAndRates, getSingleEffectiveRate } from '@/lib/rateEngine';
 import KachaBillTab, { PakkaLine, DiaryRef } from './KachaBillTab';
+import DateInput from '@/components/DateInput';
 
 // Transaction > Purchase: a bill received from a publisher, as in the old software's Purchase screen.
 // Publisher, Pub. Bill No., Bill Date and Received Date at the top; one line per paper (and day, for a
@@ -350,11 +351,11 @@ export default function PurchaseForm({ onClose, publishers = [], publications = 
           </label>
           <label className="block">
             <span className="block font-bold text-slate-800 mb-1">Bill Date</span>
-            <input type="date" value={billDate} onChange={e => setBillDate(e.target.value)} className="vb-input w-full font-bold text-sm" />
+            <DateInput value={billDate} onValue={v => setBillDate(v)} className="vb-input w-full font-bold text-sm" />
           </label>
           <label className="block">
             <span className="block font-bold text-slate-800 mb-1">Received Date <span className="font-normal text-slate-600">({DAYS.find(d => d.en === weekday(rDate))?.hi || '-'})</span></span>
-            <input type="date" value={rDate} onChange={e => setRDate(e.target.value)} className="vb-input w-full font-bold text-sm" />
+            <DateInput value={rDate} onValue={v => setRDate(v)} className="vb-input w-full font-bold text-sm" />
           </label>
         </div>
 

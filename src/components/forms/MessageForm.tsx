@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { MessageSquare, Save, Trash2 } from 'lucide-react';
 import { loadCompany } from '@/lib/companyInfo';
+import DateInput from '@/components/DateInput';
 
 // Master > Message: messages for the bills (शुभ दीपावली, a notice ...), kept in the database.
 // The newest message prints at the bottom of every bill (4-in-1 and 58mm) and on WhatsApp bills;
@@ -86,7 +87,7 @@ export default function MessageForm({ onClose }: Props) {
         <div className="border border-[#808080] p-2.5 bg-[#F5F4EA] space-y-2">
           <div className="flex items-center gap-2">
             <span className="w-20 font-bold text-slate-800">Date:</span>
-            <input type="date" value={dated} onChange={e => setDated(e.target.value)} className="px-2 py-0.5 border border-[#808080] bg-white text-xs font-mono" />
+            <DateInput value={dated} onValue={v => setDated(v)} className="px-2 py-0.5 border border-[#808080] bg-white text-xs font-mono" />
           </div>
           <div className="flex flex-col gap-1">
             <span className="font-bold text-slate-800">बिल पर छपने वाला संदेश (छोटा रखें, एक लाइन):</span>

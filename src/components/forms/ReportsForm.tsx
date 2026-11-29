@@ -22,6 +22,7 @@ import { company, loadCompany } from '@/lib/companyInfo';
 import TableReportView, { tableReportCsv, tableRowCount } from '@/components/reports/TableReportView';
 import { printReminderSlips, reminderSlipsPageHtml, ReminderSlip } from '@/lib/billThermalExport';
 import { REMINDER_GAP_DAYS, reminderAmount, reminderText } from '@/lib/paymentReminder';
+import DateInput from '@/components/DateInput';
 
 // A due-list customer with a mobile number a reminder can go to
 // A reminder sent this calendar month counts as already sent; the screen asks before sending again
@@ -1055,9 +1056,9 @@ export default function ReportsForm({
               <div className="flex items-center">
                 <label className="w-28 font-bold text-[#000080] shrink-0">तारीख</label>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className="px-2 py-1 border border-[#7F9DB9] bg-white text-black font-bold outline-none" />
+                  <DateInput value={fromDate} onValue={v => setFromDate(v)} className="px-2 py-1 border border-[#7F9DB9] bg-white text-black font-bold outline-none" />
                   <span className="font-bold">से</span>
-                  <input type="date" value={toDate} onChange={e => setToDate(e.target.value)} className="px-2 py-1 border border-[#7F9DB9] bg-white text-black font-bold outline-none" />
+                  <DateInput value={toDate} onValue={v => setToDate(v)} className="px-2 py-1 border border-[#7F9DB9] bg-white text-black font-bold outline-none" />
                   <span className="font-bold">तक</span>
                 </div>
               </div>
@@ -1065,7 +1066,7 @@ export default function ReportsForm({
             {isTable && tableFilters.includes('day') && (
               <div className="flex items-center">
                 <label className="w-28 font-bold text-[#000080] shrink-0">तारीख</label>
-                <input type="date" value={dayDate} onChange={e => setDayDate(e.target.value)} className="px-2 py-1 border border-[#7F9DB9] bg-white text-black font-bold outline-none" />
+                <DateInput value={dayDate} onValue={v => setDayDate(v)} className="px-2 py-1 border border-[#7F9DB9] bg-white text-black font-bold outline-none" />
               </div>
             )}
             {isTable && tableFilters.includes('kind') && (

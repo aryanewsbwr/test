@@ -12,7 +12,8 @@
     "verify:restore": "npx tsx scripts/verify_restore.ts",
     "test:ledger": "npx tsx tests/bill_ledger.ts && npx tsx tests/bill_engine.ts",
     "test:hindi": "npx tsx tests/hindi_names.ts",
-    "test:fonts": "npx tsx tests/font_trim.ts"
+    "test:fonts": "npx tsx tests/font_trim.ts",
+    "test:dates": "npx tsx tests/date_input.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.48.1",

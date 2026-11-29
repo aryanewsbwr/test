@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { Publication, Rate, RateChange, CounterSale } from '@/lib/types';
 import { getSingleEffectiveRate } from '@/lib/rateEngine';
+import DateInput from '@/components/DateInput';
 
 interface Props {
   isOpen: boolean;
@@ -419,10 +420,9 @@ export default function CounterSaleForm({
                   </span>
                 </label>
                 <div className="relative">
-                  <input 
-                    type="date"
+                  <DateInput
                     value={saleDate}
-                    onChange={(e) => setSaleDate(e.target.value)}
+                    onValue={v => setSaleDate(v)}
                     className="w-full px-2 py-1.5 border border-slate-400 bg-white font-mono font-bold text-slate-900 focus:outline-blue-600"
                   />
                 </div>
@@ -629,10 +629,9 @@ export default function CounterSaleForm({
               <div className="p-3 bg-slate-50 border border-slate-300 rounded-xs">
                 <label className="block font-bold text-slate-700 mb-1">Filter Date (दिनांक):</label>
                 <div className="flex items-center gap-1">
-                  <input 
-                    type="date"
+                  <DateInput
                     value={historyDate}
-                    onChange={(e) => setHistoryDate(e.target.value)}
+                    onValue={v => setHistoryDate(v)}
                     className="w-full px-2 py-1 border border-slate-400 bg-white font-mono font-bold text-xs"
                   />
                   <button 

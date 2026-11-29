@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Hawker, Publication } from '@/lib/types';
 import { getLegacyDayOfWeek } from '@/lib/rateEngine';
+import DateInput from '@/components/DateInput';
 
 interface DailyProcessFormProps {
   onClose: () => void;
@@ -85,10 +86,9 @@ export default function DailyProcessForm({
         <div className="bg-white p-3 vb-box-inset flex items-center justify-between gap-4 text-xs font-bold my-2">
           <div className="flex items-center gap-2">
             <label className="text-[#8B0000]">Supply Date:</label>
-            <input 
-              type="date"
+            <DateInput
               value={supplyDate}
-              onChange={(e) => setSupplyDate(e.target.value)}
+              onValue={v => setSupplyDate(v)}
               className="vb-input font-bold"
             />
           </div>

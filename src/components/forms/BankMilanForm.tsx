@@ -5,6 +5,7 @@ import { useWindowActive } from '@/components/MdiWindow';
 import { allCustomers, CachedCustomer, searchCustomers } from '@/lib/customerCache';
 import { HAWKER_CODES, parseCsv, parsePhonePeStatement, parsePnbStatement } from '@/lib/bankMilan';
 import { printSheet } from '@/lib/printSheet';
+import DateInput from '@/components/DateInput';
 
 // Bank Milan (बैंक जमा मिलान): which customer each UPI credit in the PNB account came from.
 // Upload the PNB statement (and the PhonePe one for full payer names); the website suggests the
@@ -227,9 +228,9 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
           {fileButton('⬆ PNB स्टेटमेंट (CSV)', uploadPnb, 'PNB ONE BIZ से डाउनलोड किया CSV स्टेटमेंट')}
           {fileButton('⬆ PhonePe स्टेटमेंट (CSV)', uploadPhonePe, 'PhonePe Business का CSV — भेजने वाले का पूरा नाम जोड़ता है')}
           <span className="font-bold text-[#800000] ml-2">तारीख</span>
-          <input type="date" value={from} onChange={e => setFrom(e.target.value)} className="px-1 border border-[#7F9DB9] bg-white" />
+          <DateInput value={from} onValue={v => setFrom(v)} className="px-1 border border-[#7F9DB9] bg-white" />
           <span>से</span>
-          <input type="date" value={to} onChange={e => setTo(e.target.value)} className="px-1 border border-[#7F9DB9] bg-white" />
+          <DateInput value={to} onValue={v => setTo(v)} className="px-1 border border-[#7F9DB9] bg-white" />
           <select value={show} onChange={e => setShow(e.target.value as any)} className="px-1 py-0.5 border border-[#7F9DB9] bg-white font-bold">
             <option value="pending">बाकी (ग्राहक पक्का नहीं)</option>
             <option value="all">सभी जमा</option>
