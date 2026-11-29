@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { readPackage, packageTotals } from '@/lib/bankMilanPackage';
 import { useWindowActive } from '@/components/MdiWindow';
 import { allCustomers, CachedCustomer, searchCustomers } from '@/lib/customerCache';
 import { HAWKER_CODES, parseCsv, parsePhonePeStatement, parsePnbStatement } from '@/lib/bankMilan';
@@ -122,40 +123,27 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
     } catch (err: any) { setMsg({ text: err.message, error: true }); }
   };
 
-  // Himanshu's Bank_Milaan_Master.csv: his matches so far, once
-  const importMaster = async (file: File) => {
-    if (!confirm('हिमांशु की Bank_Milaan_Master.csv फाइल से उनके अब तक के मिलान वेबसाइट पर लाएँ? (जो जमा पहले से यहाँ हैं, वो नहीं बदलेंगी)')) return;
-    setMsg({ text: 'पुरानी फाइल पढ़ी जा रही है...' });
+  // Himanshu's package: Bank_Milaan_Master.csv + edits.jsonl, picked together. His decisions replace the ones
+  // that came from his earlier files; anything changed on the website is kept and listed.
+  const importPackage = async (files: File[]) => {
+    const master = files.find(f => /\.csv$/i.test(f.name));
+    const edits = files.find(f => /\.jsonl$/i.test(f.name));
+    if (!master || !edits) { setMsg({ text: 'दोनों फाइलें एक साथ चुनें: Bank_Milaan_Master.csv और edits.jsonl', error: true }); return; }
     try {
-      const [head, ...lines] = parseCsv((await readFile(file)).replace(/^﻿/, '')).filter(r => r.length > 8);
-      const col = (name: string) => head.findIndex(h => h.trim() === name);
-      const at = { date: col('तारीख'), txn: col('Txn No'), utr: col('UTR'), sender: col('भेजने वाला (बैंक)'), vpa: col('UPI ID'), mob: col('मोबाइल (UPI)'),
-        amt: col('राशि ₹'), cid: col('ग्राहक ID'), src: col('ID कहाँ से'), chk: col('जाँच'), pp: col('PhonePe में नाम'), rec: col('रसीद नंबर'), hk: col('हॉकर'), note: col('टिप्पणी') };
-      if (at.utr < 0 || at.amt < 0 || at.date < 0) throw new Error('यह Bank_Milaan_Master.csv नहीं लगती');
-      const rows = lines.map(r => {
-        const g = (i: number) => (i >= 0 ? String(r[i] ?? '').trim() : '');
-        const d = g(at.date).match(/^(\d{2})-(\d{2})-(\d{4})$/);
-        const key = g(at.utr);
-        const src = g(at.src), chk = g(at.chk);
-        const out = src === 'डेटाबेस से बाहर';
-        const ok = !out && /^\d+$/.test(g(at.cid)) && (src.startsWith('आपने') || /आपने (पक्का|चुना)/.test(chk));
-        const part = key.match(/^(.+)-(\d+)$/);
-        return {
-          key, txn_no: g(at.txn), credit_date: d ? `${d[3]}-${d[2]}-${d[1]}` : null, amount: Number(g(at.amt)) || 0,
-          payer_name: g(at.sender).replace(/^↳\s*/, ''), payer_vpa: g(at.vpa), payer_mobile: g(at.mob), phonepe_name: g(at.pp) || null,
-          parent_key: part && g(at.sender).startsWith('↳') ? part[1] : null,
-          customer_id: /^\d+$/.test(g(at.cid)) ? Number(g(at.cid)) : null,
-          status: out ? 'out' : ok ? 'ok' : '',
-          note: g(at.note) || (out ? chk.replace(/^डेटाबेस से बाहर\s*—?\s*/, '') : '') || null,
-          receipt_no: g(at.rec) || null, hawker: g(at.hk) || null, updated_by: 'हिमांशु (पुरानी फ़ाइल)'
-        };
-      }).filter(r => r.key && r.credit_date);
-      const res = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'import', rows }) });
+      const { rows, problems } = readPackage(await readFile(master), await readFile(edits));
+      if (!rows.length) throw new Error(problems.join(' | ') || 'पैकेज में कोई जमा नहीं मिली');
+      const t = packageTotals(rows);
+      if (!confirm(`हिमांशु के पैकेज में ${t.credits} जमा, ${rupees(t.amount)} (पक्के ${t.confirmed}, बाहर ${t.out}, बाकी ${t.open}).\n\nवेबसाइट पर लाएँ? नई जमा जुड़ेंगी और उनकी फाइल से आए फैसले नए हो जाएँगे। कोई रसीद नहीं बनेगी, किसी का बकाया नहीं बदलेगा।`)) return;
+      setMsg({ text: 'पैकेज लाया जा रहा है...' });
+      const res = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'import_package', rows, label: `हिमांशु पैकेज ${master.name.slice(0, 30)}` }) });
       const out = await res.json();
       if (!res.ok) throw new Error(out.error);
-      setMsg({ text: `पुरानी फाइल से ${out.rows} जमा और ${out.links} पक्की UPI ID आ गईं।` });
-      const earliest = rows.reduce((m, r) => (r.credit_date! < m ? r.credit_date! : m), from);
-      // A new start date reloads the list by itself
+      setMsg({
+        text: `✓ पैकेज आ गया: ${out.added} नई जमा, ${out.decided} फैसले नए, ${out.filled} खाली खाने भरे, ${out.links_added} नई UPI ID।` +
+          (out.kept?.length ? ` वेबसाइट पर बदली ${out.kept.length} जमा वैसी ही रखी: ${out.kept.slice(0, 8).join(', ')}` : '') +
+          (problems.length ? ` | ${problems.length} लाइनें नहीं पढ़ी गईं` : '')
+      });
+      const earliest = rows.reduce((m, r) => (r.credit_date < m ? r.credit_date : m), from);
       if (earliest !== from) setFrom(earliest); else load(true);
     } catch (err: any) { setMsg({ text: err.message, error: true }); }
   };
@@ -241,7 +229,10 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
           <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="नाम, UPI ID, राशि, रसीद खोजें..." className="flex-1 min-w-[160px] px-1.5 py-0.5 border border-[#7F9DB9] bg-white" />
           <button onClick={() => load()} className="px-2 py-1 border border-[#808080] bg-white font-bold cursor-pointer">↻</button>
           <button onClick={() => printSheet(sheetRef.current, `Bank Jama ${dmy(from)} - ${dmy(to)}`)} className="px-2 py-1 bg-[#0A246A] text-white font-bold cursor-pointer">🖨 Print</button>
-          {fileButton('पुरानी फाइल', importMaster, 'एक बार: हिमांशु की Bank_Milaan_Master.csv से अब तक के मिलान लाएँ')}
+          <label title="हिमांशु का पैकेज: Bank_Milaan_Master.csv और edits.jsonl दोनों एक साथ चुनें" className="px-2 py-1 bg-[#E6F4FE] hover:bg-[#C8E8FA] border border-[#006699] text-blue-900 font-bold cursor-pointer whitespace-nowrap">
+            हिमांशु पैकेज
+            <input type="file" multiple accept=".csv,.jsonl,text/csv" className="hidden" onChange={e => { const fs = Array.from(e.target.files || []); e.target.value = ''; if (fs.length) importPackage(fs); }} />
+          </label>
         </div>
 
         {msg && <div className={`px-2 py-1 border font-bold shrink-0 break-words max-h-28 overflow-auto ${msg.error ? 'bg-red-50 border-red-400 text-red-800' : 'bg-emerald-50 border-emerald-400 text-emerald-900'}`}>{msg.text}</div>}

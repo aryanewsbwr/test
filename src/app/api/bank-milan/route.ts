@@ -6,7 +6,7 @@ import { nameFit } from '@/lib/bankMilan';
 import { balancesFor, latestBill, collectorName, todayIndia } from '@/lib/mobile';
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 const db = supabaseAdmin;
 const tenDigits = (text: any) => Array.from(String(text ?? '').matchAll(/(?<!\d)(?:\+?91[\s-]?|0)?([6-9]\d{9})(?!\d)/g), m => m[1]);
@@ -225,21 +225,76 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, received: links.length, added });
     }
 
-    if (body.action === 'import') {
-      // Himanshu's Bank_Milaan_Master.csv, already read into rows by the screen
+    // Himanshu's package (Bank_Milaan_Master.csv + edits.jsonl, read by lib/bankMilanPackage on the screen).
+    // New credits are added with his decision. For credits already here: empty bank fields are filled
+    // (description, PhonePe name, UPI ID, mobile), and his decision replaces the stored one only when that
+    // came from his own file; a decision made on the website is kept and listed. No receipt, bill or balance is touched.
+    if (body.action === 'import_package') {
       const rows: any[] = Array.isArray(body.rows) ? body.rows : [];
-      for (let i = 0; i < rows.length; i += 500) {
-        const { error } = await db.from('bank_credits').upsert(rows.slice(i, i + 500), { onConflict: 'key', ignoreDuplicates: true });
+      if (!rows.length) return NextResponse.json({ error: 'पैकेज में कोई जमा नहीं मिली' }, { status: 400 });
+      const label = String(body.label || 'हिमांशु पैकेज').slice(0, 60);
+      const have = new Map<string, any>();
+      for (const r of await allRows('bank_credits', '*', 'key')) have.set(String(r.key), r);
+      const now = new Date().toISOString();
+      const fromHim = (r: any) => !r.updated_by || String(r.updated_by).startsWith('हिमांशु');
+      const write: any[] = [];
+      const kept: string[] = [];
+      let added = 0, decided = 0, filled = 0;
+      for (const p of rows) {
+        const key = String(p.key || '').trim();
+        if (!key || !/^\d{4}-\d{2}-\d{2}$/.test(String(p.credit_date))) continue;
+        const decision = {
+          status: p.status === 'ok' || p.status === 'out' ? p.status : '',
+          customer_id: Number(p.customer_id) || null,
+          note: p.note || null,
+          receipt_no: p.receipt_no || null,
+          hawker: p.hawker || null,
+          parent_key: p.parent_key || null
+        };
+        const old = have.get(key);
+        if (!old) {
+          write.push({
+            key, txn_no: p.txn_no || null, credit_date: p.credit_date, amount: Number(p.amount) || 0,
+            narration: p.narration || null, payer_name: p.payer_name || null, payer_vpa: p.payer_vpa || null,
+            payer_mobile: p.payer_mobile || null, phonepe_name: p.phonepe_name || null,
+            ...decision, updated_by: label, created_at: now, updated_at: now
+          });
+          added++;
+          continue;
+        }
+        const row = { ...old };
+        let changed = false;
+        for (const f of ['narration', 'phonepe_name', 'payer_vpa', 'payer_mobile', 'payer_name', 'txn_no']) {
+          if (!row[f] && p[f]) { row[f] = p[f]; changed = true; filled++; }
+        }
+        const differs = (['status', 'customer_id', 'note', 'receipt_no', 'hawker', 'parent_key'] as const)
+          .some(f => String(old[f] ?? '') !== String((decision as any)[f] ?? '')) || (decision.parent_key && Number(old.amount) !== Number(p.amount));
+        if (differs) {
+          if (fromHim(old)) {
+            Object.assign(row, decision, { updated_by: label, updated_at: now });
+            // A split part's share is his decision too
+            if (decision.parent_key) row.amount = Number(p.amount) || 0;
+            changed = true; decided++;
+          } else kept.push(key);
+        }
+        if (changed) write.push(row);
+      }
+      for (let i = 0; i < write.length; i += 500) {
+        const { error } = await db.from('bank_credits').upsert(write.slice(i, i + 500), { onConflict: 'key' });
         if (error) throw new Error(error.message);
       }
+      // Confirmed UPI IDs: new ones are added, ones already known stay as they are
       const links = new Map<string, number>();
-      for (const r of rows) if (r.status === 'ok' && r.payer_vpa && r.customer_id) links.set(String(r.payer_vpa).toLowerCase(), Number(r.customer_id));
-      const linkRows = Array.from(links, ([vpa, customer_id]) => ({ vpa, customer_id, note: 'हिमांशु की फ़ाइल से' }));
+      for (const p of rows) if (p.status === 'ok' && p.payer_vpa && Number(p.customer_id) && !p.parent_key) links.set(String(p.payer_vpa).toLowerCase(), Number(p.customer_id));
+      const linkRows = Array.from(links, ([vpa, customer_id]) => ({ vpa, customer_id, note: label }));
+      let linksAdded = 0;
       for (let i = 0; i < linkRows.length; i += 500) {
-        const { error } = await db.from('upi_id_links').upsert(linkRows.slice(i, i + 500), { onConflict: 'vpa', ignoreDuplicates: true });
+        const { data, error } = await db.from('upi_id_links').upsert(linkRows.slice(i, i + 500), { onConflict: 'vpa', ignoreDuplicates: true }).select('vpa');
         if (error) throw new Error(error.message);
+        linksAdded += (data || []).length;
       }
-      return NextResponse.json({ ok: true, rows: rows.length, links: linkRows.length });
+      const notInPackage = Array.from(have.keys()).filter(k => !rows.some(p => p.key === k));
+      return NextResponse.json({ ok: true, rows: rows.length, added, decided, filled, kept, links_added: linksAdded, not_in_package: notInPackage });
     }
 
     // Switched off on 24 Nov 2026: Himanshu keeps making UPI receipts in the old software himself for
