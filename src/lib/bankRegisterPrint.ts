@@ -8,7 +8,13 @@ export type RegisterRow = {
   payer_name?: string | null; payer_mobile?: string | null; phonepe_name?: string | null; parent_key?: string | null;
   status?: string | null; customer_id?: number | null; customer_name?: string | null;
   suggest_id?: number | null; suggest_name?: string | null; note?: string | null; receipt_no?: string | null; hawker?: string | null;
+  strict?: boolean;  // the suggestion passes Himanshu's strict rule: counts as पक्का in every print
 };
+
+// Spec, derived status: confirmed if he chose it, or the matcher's strict rule passes
+export const isConfirmed = (r: RegisterRow) => r.status === 'ok' || (r.status !== 'out' && !!r.strict && !!r.suggest_id);
+export const confirmedId = (r: RegisterRow) => (r.status === 'ok' ? r.customer_id : r.suggest_id) ?? null;
+export const confirmedName = (r: RegisterRow) => (r.status === 'ok' ? r.customer_name : r.suggest_name) || '';
 
 const esc = (s: any) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const dmy = (iso: string) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
@@ -25,13 +31,13 @@ function utrOf(r: RegisterRow) {
 
 function nameCell(r: RegisterRow) {
   if (r.status === 'out') return `<span class="grey">डेटाबेस से बाहर${r.note ? ' — ' + esc(r.note) : ''}</span>`;
-  if (r.status === 'ok' && r.customer_id) return `<span class="hn">${esc(r.customer_name || '')}</span> <span class="id">#${r.customer_id}</span>`;
+  if (isConfirmed(r) && confirmedId(r)) return `<span class="hn">${esc(confirmedName(r))}</span> <span class="id">#${confirmedId(r)}</span>`;
   if (r.suggest_id) return `<span class="sug">? ${esc(r.suggest_name || '')} #${r.suggest_id}</span>`;
   if (r.phonepe_name) return `<span class="sug">PhonePe: ${esc(r.phonepe_name)}</span>`;
   return '';
 }
 
-const incomplete = (r: RegisterRow) => r.status !== 'out' && (r.status !== 'ok' || !r.receipt_no);
+const incomplete = (r: RegisterRow) => r.status !== 'out' && (!isConfirmed(r) || !r.receipt_no);
 
 function dataRow(r: RegisterRow, h: number) {
   const part = !!r.parent_key;

@@ -136,6 +136,9 @@ export function matchCredit(c: MatchCredit, ctx: MatchContext): MatchResult {
     if (ids.length === 1) set(ids[0], 'रसीद (राशि + तारीख)');
   }
 
+  // 6. Himanshu's own file suggested this customer (his tool also read old-software receipt notes): a suggestion only
+  if (!res.suggest_id && Number(c.customer_id) && c.status !== 'ok' && c.status !== 'out') set(Number(c.customer_id), 'हिमांशु की फ़ाइल');
+
   // Strict rule for "पक्का"
   const id = res.suggest_id;
   if (id) {

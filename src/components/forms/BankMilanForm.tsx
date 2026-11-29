@@ -6,6 +6,7 @@ import { useWindowActive } from '@/components/MdiWindow';
 import { allCustomers, CachedCustomer, searchCustomers } from '@/lib/customerCache';
 import { HAWKER_CODES, parseCsv, parsePhonePeStatement, parsePnbStatement } from '@/lib/bankMilan';
 import { printRegister } from '@/lib/bankRegisterPrint';
+import { nameReceiptHtml, pendingCheckHtml, printHtml } from '@/lib/bankPendingPrint';
 import DateInput from '@/components/DateInput';
 import BankMilanCards from '@/components/forms/BankMilanCards';
 
@@ -132,6 +133,19 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
       if (!(data.rows || []).length) throw new Error('इन तारीखों में कोई जमा नहीं');
       setMsg(null);
       printRegister(data.rows, mode);
+    } catch (err: any) { setMsg({ text: err.message, error: true }); }
+  };
+
+  // Pending lists in his layout, for every date from 27-10 (or only the date chosen above)
+  const printList = async (kind: 'naam' | 'jaanch') => {
+    const a = day || '2026-10-27', b = day || isoDay(new Date());
+    setMsg({ text: 'सूची बन रही है...' });
+    try {
+      const res = await fetch(`/api/bank-milan?from=${a}&to=${b}&show=all`, { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'लोड नहीं हुआ');
+      setMsg(null);
+      printHtml(kind === 'naam' ? nameReceiptHtml(data.rows || []) : pendingCheckHtml(data.rows || []));
     } catch (err: any) { setMsg({ text: err.message, error: true }); }
   };
 
@@ -294,6 +308,8 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
           <button onClick={() => load()} className="px-2 py-1 border border-[#808080] bg-white font-bold cursor-pointer">↻</button>
           <button onClick={() => printBook('day')} title="चुनी तारीख (या ऊपर की तारीखों) की सभी जमा — 1 A4 पेज, पुरानी पहले, नीचे खाली लाइनें" className="px-2 py-1 bg-[#0A246A] text-white font-bold cursor-pointer">🖨 दिन की शीट</button>
           <button onClick={() => printBook('book')} title="27-10 से आज तक की सब जमा — नई पहले, पेज जोड़ी में (दोनों तरफ़ छपाई)" className="px-2 py-1 bg-[#1F4E78] text-white font-bold cursor-pointer">📒 पूरा रजिस्टर</button>
+          <button onClick={() => printList('naam')} title="जिनका ग्राहक या रसीद नं. बाकी है — पूरा बैंक विवरण, नई तारीख पहले (A4 आड़ा)" className="px-2 py-1 bg-[#7A3B00] text-white font-bold cursor-pointer">📋 नाम / रसीद बाकी</button>
+          <button onClick={() => printList('jaanch')} title="जिनका ग्राहक अभी तय नहीं — पुरानी तारीख पहले, लिखने के लिए खाली खाने (A4 आड़ा)" className="px-2 py-1 bg-[#7A3B00] text-white font-bold cursor-pointer">📋 बाकी जाँच</button>
           <label title="हिमांशु का पैकेज: Bank_Milaan_Master.csv और edits.jsonl दोनों एक साथ चुनें" className="px-2 py-1 bg-[#E6F4FE] hover:bg-[#C8E8FA] border border-[#006699] text-blue-900 font-bold cursor-pointer whitespace-nowrap">
             हिमांशु पैकेज
             <input type="file" multiple accept=".csv,.jsonl,text/csv" className="hidden" onChange={e => { const fs = Array.from(e.target.files || []); e.target.value = ''; if (fs.length) importPackage(fs); }} />
