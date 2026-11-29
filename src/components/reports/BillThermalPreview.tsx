@@ -261,9 +261,13 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
     try {
       // Send in batches of 15 to show progress smoothly and bound browser memory
       const chunkSize = 15;
-      let totalSent = 0;
-      let totalFailed = 0;
-      let totalSkipped = 0;
+      const counts = { sent: 0, failed: 0, skipped: 0 };
+      let inFlight: Promise<void> = Promise.resolve();
+      let fontEmbedCSS: string | undefined;
+      const sendChunk = async (chunkBills: BillRecord[], chunkPayload: any[], sentSoFar: number) => {
+        await sendChunkTo(chunkBills, chunkPayload, counts);
+        setWaProgress({ sent: sentSoFar, total: eligibleBills.length });
+      };
 
       for (let i = 0; i < eligibleBills.length; i += chunkSize) {
         const chunkBills = eligibleBills.slice(i, i + chunkSize);
@@ -274,15 +278,22 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
         captureRefs.current.clear();
         await new Promise<void>((resolve) => {
           setCaptureChunk(chunkBills);
-          setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())), 40);
+          // A hidden tab gets no animation frames, so a timer also finishes the wait (no pause when you switch tabs)
+          let done = false;
+          const finish = () => { if (!done) { done = true; resolve(); } };
+          setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(finish)), 40);
+          setTimeout(finish, 250);
         });
+        // Every bill card must be on the page before its picture is taken (up to 3 s more if the page is busy)
+        for (let w = 0; w < 30 && captureRefs.current.size < chunkBills.length; w++) {
+          await new Promise(r => setTimeout(r, 100));
+        }
         try { await (document as any).fonts?.ready; } catch { /* fonts API unavailable */ }
 
         const chunkImages: (string | undefined)[] = [];
-        // The web fonts are read and embedded once for the whole batch, not again for every bill
-        let fontEmbedCSS: string | undefined;
+        // The web fonts are read and embedded once for the whole run, not again for every bill
         const firstEl = captureRefs.current.get(0);
-        if (firstEl) { try { fontEmbedCSS = await getFontEmbedCSS(firstEl); } catch { fontEmbedCSS = undefined; } }
+        if (fontEmbedCSS === undefined && firstEl) { try { fontEmbedCSS = await getFontEmbedCSS(firstEl); } catch { fontEmbedCSS = undefined; } }
         for (let j = 0; j < chunkBills.length; j++) {
           const el = captureRefs.current.get(j);
           if (!el) { chunkImages[j] = undefined; continue; }
@@ -320,6 +331,32 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
           image_base64: chunkImages[j]
         }));
 
+        // The server sends this group while the page already draws the next one
+        await inFlight;
+        const sentSoFar = Math.min(i + chunkBills.length, eligibleBills.length);
+        inFlight = sendChunk(chunkBills, chunkPayload, sentSoFar);
+      }
+      await inFlight;
+
+      setCaptureChunk(null);
+
+      setWaStatus({
+        type: counts.sent > 0 ? 'success' : 'error',
+        message: `WhatsApp batch completed: ${counts.sent} delivered successfully${counts.failed > 0 ? `, ${counts.failed} failed` : ''}${counts.skipped > 0 ? `, ${counts.skipped} skipped` : ''}.`
+      });
+    } catch (err: any) {
+      setCaptureChunk(null);
+      setWaStatus({ type: 'error', message: err?.message || 'Network error occurred during batch send.' });
+    } finally {
+      setIsSendingWaAll(false);
+      setWaProgress(null);
+      setTimeout(() => setWaStatus(null), 8000);
+    }
+  };
+
+  // Sends one group of bills; a failed group is counted and the run carries on with the next group
+  const sendChunkTo = async (chunkBills: BillRecord[], chunkPayload: any[], counts: { sent: number; failed: number; skipped: number }) => {
+    try {
         const res = await fetch('/api/whatsapp/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -329,11 +366,11 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
           })
         });
 
-        const data = await res.json();
+        const data = await res.json().catch(() => ({ success: false, error: `Server reply ${res.status}` }));
         if (data.success) {
-          totalSent += data.sent_count || 0;
-          totalFailed += data.failed_count || 0;
-          totalSkipped += data.skipped_count || 0;
+          counts.sent += data.sent_count || 0;
+          counts.failed += data.failed_count || 0;
+          counts.skipped += data.skipped_count || 0;
           const sentIds = new Set((data.results || []).filter((r: any) => r.success).map((r: any) => String(r.customer_id)));
           markBillsSent(chunkBills.filter(b => sentIds.has(String(b.customer_id))));
           if (data.failed_count > 0 && Array.isArray(data.results)) {
@@ -343,26 +380,12 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
             }
           }
         } else {
-          totalFailed += chunkBills.length;
+          counts.failed += chunkBills.length;
           console.error('[WhatsApp Batch API Error]:', data.error);
         }
-
-        setWaProgress({ sent: Math.min(i + chunkBills.length, eligibleBills.length), total: eligibleBills.length });
-      }
-
-      setCaptureChunk(null);
-
-      setWaStatus({
-        type: totalSent > 0 ? 'success' : 'error',
-        message: `WhatsApp batch completed: ${totalSent} delivered successfully${totalFailed > 0 ? `, ${totalFailed} failed` : ''}${totalSkipped > 0 ? `, ${totalSkipped} skipped` : ''}.`
-      });
-    } catch (err: any) {
-      setCaptureChunk(null);
-      setWaStatus({ type: 'error', message: err?.message || 'Network error occurred during batch send.' });
-    } finally {
-      setIsSendingWaAll(false);
-      setWaProgress(null);
-      setTimeout(() => setWaStatus(null), 8000);
+    } catch (err) {
+      counts.failed += chunkBills.length;
+      console.error('[WhatsApp Batch Network Error]:', err);
     }
   };
 

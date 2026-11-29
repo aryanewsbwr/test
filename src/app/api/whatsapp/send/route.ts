@@ -13,6 +13,7 @@ import path from 'path';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 120;
 import { companyAndMessage } from '@/lib/companyServer';
 
 function getEmbeddedMangalBase64(): string {
@@ -400,7 +401,7 @@ export async function POST(request: NextRequest) {
         }
       };
       const queue = [...bills];
-      await Promise.all(Array.from({ length: Math.min(5, queue.length) }, async () => {
+      await Promise.all(Array.from({ length: Math.min(8, queue.length) }, async () => {
         for (let b = queue.shift(); b; b = queue.shift()) await sendOne(b);
       }));
 
