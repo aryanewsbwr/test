@@ -1589,7 +1589,10 @@ export default function ReportsForm({
           <div className="flex items-center gap-1 font-bold text-slate-700">
             <span>Region:</span>
             <span className="bg-white px-1.5 py-0.5 border border-[#808080] text-emerald-800">
-              {regions.find(r => String(r.region_id) === String(selectedRegion))?.region_name || `#${selectedRegion}`}
+              {/* A typed bill search looks in every region, so say so instead of the region still selected */}
+              {isBillView && searchQuery.trim()
+                ? 'All regions (search)'
+                : regions.find(r => String(r.region_id) === String(selectedRegion))?.region_name || `#${selectedRegion}`}
             </span>
           </div>
         )}
