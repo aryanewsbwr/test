@@ -272,7 +272,21 @@ export async function POST(request: NextRequest) {
   const refused = await refuseWithout(request, 'can_reports');
   if (refused) return refused;
   try {
-    const body = await request.json();
+    // Send All uploads its pictures as files (meta = the bills as JSON, img_<n> = picture of bill n);
+    // everything else still sends plain JSON
+    let body: any;
+    if ((request.headers.get('content-type') || '').includes('multipart/form-data')) {
+      const form = await request.formData();
+      body = JSON.parse(String(form.get('meta') || '{}'));
+      if (Array.isArray(body.bills)) {
+        for (let k = 0; k < body.bills.length; k++) {
+          const file = form.get(`img_${k}`);
+          if (file && typeof file !== 'string') body.bills[k].image_buffer = Buffer.from(await file.arrayBuffer());
+        }
+      }
+    } else {
+      body = await request.json();
+    }
     const { 
       bill_id, 
       customer_id, 
@@ -327,7 +341,9 @@ export async function POST(request: NextRequest) {
         for (const phone of validPhones) {
           try {
             let imageBuffer: Buffer;
-            if (b.image_base64) {
+            if (b.image_buffer && b.image_buffer.length > 0) {
+              imageBuffer = b.image_buffer;
+            } else if (b.image_base64) {
               const cleanB64 = b.image_base64.replace(/^data:image\/\w+;base64,/, '');
               imageBuffer = Buffer.from(cleanB64, 'base64');
             } else {

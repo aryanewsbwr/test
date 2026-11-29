@@ -20,6 +20,16 @@ interface BillThermalPreviewProps {
   toolbarSlot?: HTMLElement | null;
 }
 
+// A data: picture made in the browser, as a file to upload (no base64 text, which is a third bigger)
+function dataUrlToBlob(dataUrl: string): Blob {
+  const comma = dataUrl.indexOf(',');
+  const mime = (dataUrl.slice(5, comma).split(';')[0]) || 'image/jpeg';
+  const bin = atob(dataUrl.slice(comma + 1));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
 function formatMoney(n: number | undefined | null): string {
   if (n === undefined || n === null || isNaN(n)) return '0.00';
   return Number(n).toFixed(2);
@@ -359,17 +369,29 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
     }
   };
 
-  // Sends one group of bills; a failed group is counted and the run carries on with the next group
+  // Sends one group of bills; a failed group is counted and the run carries on with the next group.
+  // Pictures go as files (not text, which is a third bigger) and each upload stays under 3.5 MB
+  // (the website refuses anything over 4.5 MB), so a group of long bills is split in two.
   const sendChunkTo = async (chunkBills: BillRecord[], chunkPayload: any[], counts: { sent: number; failed: number; skipped: number }) => {
-    try {
-        const res = await fetch('/api/whatsapp/send', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            bills: chunkPayload,
-            month: chunkPayload[0]?.month || 'Oct 2026'
-          })
-        });
+    const MAX_UPLOAD = 3.5 * 1024 * 1024;
+    const blobs = chunkPayload.map(p => (p.image_base64 ? dataUrlToBlob(p.image_base64) : null));
+    const parts: number[][] = [];
+    let cur: number[] = [], curSize = 0;
+    chunkPayload.forEach((_, j) => {
+      const size = (blobs[j]?.size || 0) + 4096;
+      if (cur.length && curSize + size > MAX_UPLOAD) { parts.push(cur); cur = []; curSize = 0; }
+      cur.push(j); curSize += size;
+    });
+    if (cur.length) parts.push(cur);
+
+    for (const idx of parts) {
+      const partBills = idx.map(j => chunkBills[j]);
+      try {
+        const form = new FormData();
+        const meta = idx.map(j => { const { image_base64, ...rest } = chunkPayload[j]; return rest; });
+        form.append('meta', JSON.stringify({ bills: meta, month: meta[0]?.month || 'Oct 2026' }));
+        idx.forEach((j, k) => { const bl = blobs[j]; if (bl) form.append(`img_${k}`, bl, `Bill_${chunkPayload[j].bill_no}.jpg`); });
+        const res = await fetch('/api/whatsapp/send', { method: 'POST', body: form });
 
         const data = await res.json().catch(() => ({ success: false, error: `Server reply ${res.status}` }));
         if (data.success) {
@@ -377,7 +399,7 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
           counts.failed += data.failed_count || 0;
           counts.skipped += data.skipped_count || 0;
           const sentIds = new Set((data.results || []).filter((r: any) => r.success).map((r: any) => String(r.customer_id)));
-          markBillsSent(chunkBills.filter(b => sentIds.has(String(b.customer_id))));
+          markBillsSent(partBills.filter(b => sentIds.has(String(b.customer_id))));
           if (data.failed_count > 0 && Array.isArray(data.results)) {
             const firstFail = data.results.find((r: any) => !r.success && r.status !== 'skipped');
             if (firstFail) {
@@ -385,12 +407,13 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
             }
           }
         } else {
-          counts.failed += chunkBills.length;
+          counts.failed += partBills.length;
           console.error('[WhatsApp Batch API Error]:', data.error);
         }
-    } catch (err) {
-      counts.failed += chunkBills.length;
-      console.error('[WhatsApp Batch Network Error]:', err);
+      } catch (err) {
+        counts.failed += partBills.length;
+        console.error('[WhatsApp Batch Network Error]:', err);
+      }
     }
   };
 
