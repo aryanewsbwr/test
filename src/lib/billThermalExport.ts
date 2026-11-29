@@ -194,11 +194,13 @@ export function renderSingleThermalBillHtml(b: BillRecord, printMode: BillPrintM
       <!-- Agency Header -->
       <div class="agency-header">
         <img class="agency-logo" src="${BOY_LOGO_B64}" alt="">
+        <div class="agency-text">
         <div class="agency-name-en">${esc(company().name)}</div>
         <div class="agency-name-hi">${esc(company().hindi_name)}</div>
         <div class="agency-address">${esc(company().address)}</div>
         <div class="agency-contact">WhatsApp: ${esc(company().whatsapp)} | Ph: ${esc(company().phone)}</div>
         <div class="agency-web">www.aryannewsagency.com</div>
+        </div>
       </div>
 
       <!-- Solid Top Rule -->
@@ -444,7 +446,7 @@ export const THERMAL_58MM_CSS = `
     /* Header Section */
     .agency-header {
       display: flex;
-      flex-direction: column;
+      flex-direction: row;
       align-items: center;
       justify-content: center;
       margin-bottom: 8px;
@@ -452,17 +454,14 @@ export const THERMAL_58MM_CSS = `
       width: 100%;
     }
 
-    .agency-logo {
-      display: block;
-      height: 15mm;
-      width: auto;
-      margin: 0 auto 1mm;
-    }
+    .agency-header { gap: 1.5mm; }
+    .agency-logo { display: block; height: 13mm; width: auto; flex-shrink: 0; }
+    .agency-text { min-width: 0; text-align: center; }
 
     .agency-name-en {
-      font-size: 13.5px;
+      font-size: 11.5px;
       font-weight: 900;
-      letter-spacing: 0.3px;
+      letter-spacing: 0;
       color: #000;
       line-height: 1.15;
       white-space: nowrap;
@@ -982,10 +981,12 @@ export function renderThermalReminderHtml(r: ReminderSlip): string {
     <div class="bill-card">
       <div class="agency-header">
         <img class="agency-logo" src="${BOY_LOGO_B64}" alt="">
+        <div class="agency-text">
         <div class="agency-name-en">${esc(company().name)}</div>
         <div class="agency-name-hi">${esc(company().hindi_name)}</div>
         <div class="agency-address">${esc(company().address)}</div>
         <div class="agency-contact">WhatsApp: ${esc(company().whatsapp)} | Ph: ${esc(company().phone)}</div>
+        </div>
       </div>
       <div class="solid-rule-thick"></div>
       <div class="pill-badge-container"><span class="pill-badge">पेमेंट रिमाइंडर</span></div>

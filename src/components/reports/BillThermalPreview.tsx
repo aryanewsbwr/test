@@ -501,23 +501,25 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
           boxShadow: '0 10px 30px rgba(0,0,0,0.18)',
         }}
       >
-        {/* Agency Header: the newspaper-boy logo above the name (also in the WhatsApp picture) */}
-        <div className="flex flex-col items-center justify-center mb-2.5 text-center">
-          <img src={BOY_LOGO_B64} alt="" className="h-14 w-auto mb-1" />
-          <div className="font-black text-[15px] tracking-tight text-black uppercase leading-tight whitespace-nowrap">
-            {company().name}
-          </div>
-          <div className="font-bold text-[13px] text-slate-900 mt-0.5 leading-tight">
-            {company().hindi_name}
-          </div>
-          <div className="text-[9.5px] text-slate-800 mt-1 leading-snug">
-            {company().address}
-          </div>
-          <div className="text-[9.5px] text-slate-800 leading-snug">
-            WhatsApp: {company().whatsapp} | Ph: {company().phone}
-          </div>
-          <div className="text-[9.5px] text-slate-800 leading-snug">
-            www.aryannewsagency.com
+        {/* Agency Header: the newspaper-boy logo on the left, the name and details beside it (also in the WhatsApp picture) */}
+        <div className="flex items-center justify-center gap-2 mb-2.5">
+          <img src={BOY_LOGO_B64} alt="" className="h-[72px] w-auto shrink-0" />
+          <div className="flex flex-col items-center justify-center text-center min-w-0">
+            <div className="font-black text-[15px] tracking-tight text-black uppercase leading-tight whitespace-nowrap">
+              {company().name}
+            </div>
+            <div className="font-bold text-[13px] text-slate-900 mt-0.5 leading-tight">
+              {company().hindi_name}
+            </div>
+            <div className="text-[9.5px] text-slate-800 mt-1 leading-snug">
+              {company().address}
+            </div>
+            <div className="text-[9.5px] text-slate-800 leading-snug">
+              WhatsApp: {company().whatsapp} | Ph: {company().phone}
+            </div>
+            <div className="text-[9.5px] text-slate-800 leading-snug">
+              www.aryannewsagency.com
+            </div>
           </div>
         </div>
 

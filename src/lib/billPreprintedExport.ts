@@ -18,7 +18,7 @@ export interface SheetOptions {
 }
 
 // The printed sheet's own lines, labels and notes, measured from the shop's pre-printed paper (mm)
-const SHEET = `
+const SHEET = () => `
     <img class="s-logo" src="${BOY_LOGO_B64}" alt="">
     <div class="s-firm">ARYAN NEWS AGENCY<sup>&reg;</sup></div>
     <div class="s-addr">Netaji Subhash Marg, BEAWAR (Raj.)</div>
@@ -160,7 +160,7 @@ function oneBill(b: BillRecord, slot: number, serial: number, mode: BillPrintMod
   const sumY = (k: number, half = 2.12) => Y(g.yt - 0.8 + n.sum + k * (g.pitch + (sheet ? 0 : ROW_GAP)), half);
 
   return `
-  <div class="bill" style="left:${left}mm;top:${top}mm">${sheet ? SHEET : ''}
+  <div class="bill" style="left:${left}mm;top:${top}mm">${sheet ? SHEET() : ''}
     <div class="v" style="left:${mm(X(g.xs) + 3.5)};top:${Y(n.head + g.ys - 0.9)}">${esc(b.priority || serial)}</div>
     <div class="v" style="left:${mm(X(g.xs) + 3.5)};top:${Y(n.head + g.yr - 0.9)}">${esc(b.region_name || b.region_id)}</div>
     <div class="v" style="left:${mm(X(g.xb) + 1.5)};top:${Y(n.head + g.ys - 1.7)}">${esc(b.bill_no || '')}</div>
