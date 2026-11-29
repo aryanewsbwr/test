@@ -210,35 +210,20 @@ export async function POST(req: NextRequest) {
     }
 
     if (body.action === 'import') {
-      // Himanshu's Bank_Milaan_Master.csv, already read into rows by the screen. A newer file of his
-      // updates the credits that came from his file; a credit someone changed on the website stays.
-      const FROM_FILE = 'हिमांशु (पुरानी फ़ाइल)';
+      // Himanshu's Bank_Milaan_Master.csv, already read into rows by the screen
       const rows: any[] = Array.isArray(body.rows) ? body.rows : [];
-      const changedHere = new Set<string>();
-      for (let i = 0; i < rows.length; i += 200) {
-        const keys = rows.slice(i, i + 200).map(r => String(r.key));
-        const { data, error } = await db.from('bank_credits').select('key, updated_by').in('key', keys);
-        if (error) throw new Error(error.message);
-        for (const r of data || []) if (r.updated_by && r.updated_by !== FROM_FILE) changedHere.add(String(r.key));
-      }
-      const toWrite = rows.filter(r => !changedHere.has(String(r.key))).map(r => ({ ...r, updated_by: FROM_FILE, updated_at: new Date().toISOString() }));
-      for (let i = 0; i < toWrite.length; i += 500) {
-        const { error } = await db.from('bank_credits').upsert(toWrite.slice(i, i + 500), { onConflict: 'key' });
+      for (let i = 0; i < rows.length; i += 500) {
+        const { error } = await db.from('bank_credits').upsert(rows.slice(i, i + 500), { onConflict: 'key', ignoreDuplicates: true });
         if (error) throw new Error(error.message);
       }
-      // Confirmed UPI IDs: his file updates the ones that came from his file; one set on the website stays
-      const FILE_NOTE = 'हिमांशु की फ़ाइल से';
       const links = new Map<string, number>();
-      for (const r of toWrite) if (r.status === 'ok' && r.payer_vpa && r.customer_id) links.set(String(r.payer_vpa).toLowerCase(), Number(r.customer_id));
-      const { data: existingLinks, error: linkReadError } = await db.from('upi_id_links').select('vpa, note');
-      if (linkReadError) throw new Error(linkReadError.message);
-      const setHere = new Set((existingLinks || []).filter((l: any) => l.note !== FILE_NOTE).map((l: any) => String(l.vpa).toLowerCase()));
-      const linkRows = Array.from(links).filter(([vpa]) => !setHere.has(vpa)).map(([vpa, customer_id]) => ({ vpa, customer_id, note: FILE_NOTE, set_at: new Date().toISOString() }));
+      for (const r of rows) if (r.status === 'ok' && r.payer_vpa && r.customer_id) links.set(String(r.payer_vpa).toLowerCase(), Number(r.customer_id));
+      const linkRows = Array.from(links, ([vpa, customer_id]) => ({ vpa, customer_id, note: 'हिमांशु की फ़ाइल से' }));
       for (let i = 0; i < linkRows.length; i += 500) {
-        const { error } = await db.from('upi_id_links').upsert(linkRows.slice(i, i + 500), { onConflict: 'vpa' });
+        const { error } = await db.from('upi_id_links').upsert(linkRows.slice(i, i + 500), { onConflict: 'vpa', ignoreDuplicates: true });
         if (error) throw new Error(error.message);
       }
-      return NextResponse.json({ ok: true, rows: toWrite.length, kept: changedHere.size, links: linkRows.length });
+      return NextResponse.json({ ok: true, rows: rows.length, links: linkRows.length });
     }
 
     // Switched off on 24 Nov 2026: Himanshu keeps making UPI receipts in the old software himself for
