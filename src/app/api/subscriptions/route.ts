@@ -3,6 +3,7 @@ import { refuseWithout } from '@/lib/auth';
 import { fetchPublications } from '@/lib/publicationsData';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { parseDateToIso } from '@/lib/discontinueEngine';
+import { fyLabel } from '@/lib/financialYear';
 
 export const dynamic = 'force-dynamic';
 
@@ -162,6 +163,50 @@ export async function GET(request: NextRequest) {
   }
 }
 
+// A permanent stop entry for a closed line, as the old software writes one (discontinue20262027):
+// SNo = the line's line_no, its paper, Temp_From = Temp_To = the close date. Skipped if that stop is already there.
+async function addStopEntry(customerId: number, sub: any, closeDate: string) {
+  const paper = Number(sub.publica_id) || 0;
+  const lineNo = sub.line_no != null && sub.line_no !== '' ? Number(sub.line_no) : null;
+  const { data: have, error: haveError } = await supabase
+    .from('discontinue')
+    .select('discontinue_id, sno, temp_perma, temp_from')
+    .eq('customer_id', customerId)
+    .eq('publica_id', paper);
+  if (haveError) throw haveError;
+  const same = (have || []).some((d: any) => String(d.temp_perma || '').toUpperCase().startsWith('P')
+    && parseDateToIso(d.temp_from) === closeDate && (lineNo === null || Number(d.sno) === lineNo));
+  if (same) return;
+
+  let stopNo = lineNo;
+  if (stopNo === null) {
+    const { count, error: countError } = await supabase.from('discontinue').select('*', { count: 'exact', head: true }).eq('customer_id', customerId);
+    if (countError) throw countError;
+    stopNo = (count || 0) + 1;
+  }
+  const record: any = {
+    sno: stopNo,
+    entry_date: new Date().toISOString().split('T')[0],
+    customer_id: customerId,
+    publica_id: paper,
+    temp_perma: 'Permanent',
+    temp_from: closeDate,
+    temp_to: closeDate,
+    financial_year: fyLabel(),
+    s_date: parseDateToIso(sub.s_date) || null,
+    c_date: closeDate
+  };
+  // Numbers come from the database; two people saving at once simply try the next one
+  for (let attempt = 0; ; attempt++) {
+    const { data: last, error: lastError } = await supabase.from('discontinue').select('discontinue_id').order('discontinue_id', { ascending: false }).limit(1);
+    if (lastError) throw lastError;
+    record.discontinue_id = Number(last?.[0]?.discontinue_id || 0) + 1;
+    const { error } = await supabase.from('discontinue').insert([record]);
+    if (!error) return;
+    if (error.code !== '23505' || attempt >= 4) throw new Error(`Paper closed, but its stop entry was not saved: ${error.message}`);
+  }
+}
+
 // Add or Update Subscription in Supabase
 export async function POST(request: NextRequest) {
   const refused = await refuseWithout(request, 'can_access_master');
@@ -182,6 +227,15 @@ export async function POST(request: NextRequest) {
         .match(match);
 
       if (closeError) throw closeError;
+
+      // The old software also writes a permanent stop entry when a paper is closed (SNo = the line's own number),
+      // so its discontinue reports and an export back to it stay complete
+      const { data: closed, error: readError } = await supabase
+        .from('customer_detail')
+        .select('sno, line_no, publica_id, s_date')
+        .match(match);
+      if (readError) throw readError;
+      for (const sub of closed || []) await addStopEntry(Number(customer_id), sub, closeDate);
 
       return NextResponse.json({
         success: true,
