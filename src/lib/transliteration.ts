@@ -473,6 +473,13 @@ function decodeSushaWord(word: string): string {
     if (ch === '\u0001') { res += 'ई'; i++; continue; }
 
     if (ch === 'i') { pendingShortI = true; i++; continue; }
+    if (ch === '') {
+      if (res.endsWith('आ')) res = res.slice(0, -1) + 'ऑ';
+      else if (res.endsWith('ा')) res = res.slice(0, -1) + 'ॉ';
+      pendingShortI = true;
+      i++;
+      continue;
+    }
 
     if (ch === '-') {
       if (syllableStart >= 0) res = res.slice(0, syllableStart) + 'र्' + res.slice(syllableStart);
@@ -509,10 +516,14 @@ function decodeSushaWord(word: string): string {
         continue;
       }
 
+      let hadRakar = false;
       while (i < n && SU_RAKAR.test(word[i])) {
         if (!res.endsWith('्र')) res += '्र';
         i++;
+        hadRakar = true;
       }
+      // A half letter with a rakar is completed by the 'a' after it, not given a ा (b`ajamaaohna = ब्रजमोहन)
+      if (hadRakar && isHalf && !completed && word[i] === 'a') i++;
 
       syllableStart = clusterStart;
       clusterStart = -1;
@@ -595,6 +606,9 @@ export function sushaToUnicode(text: string): string {
 
   // The Š byte (legacy encoding of ई) reaches us as š, Š, the raw 0x9A or 0x8A, or U+FFFD
   let s = sushaSpecialBytes(text).replace(/[šŠ\x8a\x9a�]/g, '\u0001');
+  // Accented bytes that are letters in the old font, kept before other bytes are dropped:
+  // ì = ि (ìsaMh = सिंह), ò = ्रे (pòmalata = प्रेमलता), î = ॉ on the letter before + ि on the next (Aaîfsa = ऑफिस)
+  s = s.replace(/ì/g, 'i').replace(/ò/g, '`o').replace(/î/g, '');
   s = s.replace(/[\x00\x02-\x1f\x7f-\xff]/g, '');
   // SQL dump leftovers and keyboard noise that carry no letter
   s = s.replace(/[\\',!]/g, '').replace(/\/{2,}/g, '');

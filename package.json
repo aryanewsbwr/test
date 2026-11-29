@@ -10,7 +10,8 @@
     "lint": "next lint",
     "test:restore": "npx tsx tests/restore_roundtrip.ts",
     "verify:restore": "npx tsx scripts/verify_restore.ts",
-    "test:ledger": "npx tsx tests/bill_ledger.ts && npx tsx tests/bill_engine.ts"
+    "test:ledger": "npx tsx tests/bill_ledger.ts && npx tsx tests/bill_engine.ts",
+    "test:hindi": "npx tsx tests/hindi_names.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.48.1",
