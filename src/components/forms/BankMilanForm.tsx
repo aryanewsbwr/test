@@ -7,6 +7,7 @@ import { allCustomers, CachedCustomer, searchCustomers } from '@/lib/customerCac
 import { HAWKER_CODES, parseCsv, parsePhonePeStatement, parsePnbStatement } from '@/lib/bankMilan';
 import { printSheet } from '@/lib/printSheet';
 import DateInput from '@/components/DateInput';
+import BankMilanCards from '@/components/forms/BankMilanCards';
 
 // Bank Milan (बैंक जमा मिलान): which customer each UPI credit in the PNB account came from.
 // Upload the PNB statement (and the PhonePe one for full payer names); the website suggests the
@@ -35,6 +36,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
   const [filter, setFilter] = useState('');
+  const [day, setDay] = useState('');
   const [agents, setAgents] = useState<{ collect_id: number; name: string }[]>([]);
   const [all, setAll] = useState<CachedCustomer[] | null>(null);
   // the row whose customer box is open, and what is typed there
@@ -81,6 +83,39 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
     const out = await res.json().catch(() => ({}));
     if (!res.ok) { setMsg({ text: out.error || 'सेव नहीं हुआ', error: true }); return false; }
     await load(true);
+    return true;
+  };
+
+  // A change on one card: the saved row is put into the list in place (no reload, so nothing being typed
+  // elsewhere is replaced). Re-opening a credit (↺) reloads quietly to get its suggestion back.
+  const patch = async (key: string, data: Record<string, any>) => {
+    setMsg(null);
+    const res = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'save', key, data }) });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) { setMsg({ text: out.error || 'सेव नहीं हुआ', error: true }); return false; }
+    if (data.status === '') { await load(true); return true; }
+    setRows(list => list.map(r => {
+      if (r.key !== key) return r;
+      const next = { ...r, ...(out.row || {}) };
+      if ('rejected_id' in data) { next.suggest_id = null; next.suggest_from = ''; next.warning = 'पिछला सुझाव गलत बताया गया था'; }
+      return next;
+    }));
+    return true;
+  };
+
+  const split = async (key: string, amount: number, customerId: number | null) => {
+    const res = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'split', key, amount, customer_id: customerId }) });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) { setMsg({ text: out.error || 'नहीं बँटा', error: true }); return false; }
+    setRows(list => [...list, out.row]);
+    return true;
+  };
+
+  const unsplit = async (key: string) => {
+    const res = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'unsplit', key }) });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) { setMsg({ text: out.error || 'नहीं हटा', error: true }); return false; }
+    setRows(list => list.filter(r => r.key !== key));
     return true;
   };
 
@@ -195,6 +230,13 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
       .some(v => String(v ?? '').toLowerCase().includes(q)));
   }, [rows, filter]);
   const total = shown.reduce((s, r) => s + (r.parent_key ? 0 : r.amount), 0);
+  const days = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of shown) if (!r.parent_key) m.set(r.credit_date, (m.get(r.credit_date) || 0) + 1);
+    return Array.from(m).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [shown]);
+  const dayRows = useMemo(() => (day ? shown.filter(r => r.credit_date === day) : shown), [shown, day]);
+  const dayTotal = dayRows.reduce((s, r) => s + (r.parent_key ? 0 : r.amount), 0);
   const found = picking && all ? searchCustomers(all, picking.text, 8) : [];
 
   const fileButton = (label: string, onFile: (f: File) => void, title: string) => (
@@ -253,108 +295,26 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
           </div>
         )}
 
-        <div className="flex-1 min-h-0 overflow-auto bg-white border border-[#808080]">
-          <div ref={sheetRef} className="font-serif bg-white">
-            <div className="px-2 py-1 font-bold text-[13px] text-black">बैंक जमा रजिस्टर: {dmy(from)} से {dmy(to)} — {shown.length} जमा, {rupees(total)}</div>
-            <table className="w-full border-collapse text-[11px]">
-              <thead className="sticky top-0 bg-[#1F4E78] text-white">
-                <tr>
-                  {['क्र.', 'तारीख', 'भेजने वाला / UPI ID', 'राशि', 'ग्राहक', 'रसीद नं.', 'हॉकर', ''].map((h, i) => (
-                    <th key={i} className="px-1 py-1 border border-[#808080] text-left whitespace-nowrap">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {loading && <tr><td colSpan={8} className="p-3 text-center text-slate-500">लोड हो रहा है...</td></tr>}
-                {!loading && !shown.length && <tr><td colSpan={8} className="p-3 text-center text-slate-500">इन तारीखों में कोई जमा नहीं{show === 'pending' ? ' बाकी' : ''}। ऊपर से PNB स्टेटमेंट डालें।</td></tr>}
-                {!loading && shown.map((r, i) => {
-                  const done = r.status === 'ok';
-                  const out = r.status === 'out';
-                  const chosen = done ? r.customer_id : r.suggest_id;
-                  return (
-                    <tr key={r.key} className={`align-top ${out ? 'bg-slate-100 text-slate-500' : done ? 'bg-emerald-50' : i % 2 ? 'bg-[#F4F8FC]' : ''}`}>
-                      <td className="px-1 py-0.5 border border-slate-300">{i + 1}</td>
-                      <td className="px-1 py-0.5 border border-slate-300 whitespace-nowrap">{dmy(r.credit_date)}</td>
-                      <td className="px-1 py-0.5 border border-slate-300">
-                        <div className="font-bold">{r.parent_key ? '↳ ' : ''}{r.payer_name || '—'}{r.payer_bank ? <span className="font-normal text-slate-500"> · {r.payer_bank}</span> : null}</div>
-                        {r.phonepe_name && <div className="text-[10px] text-indigo-800">PhonePe: {r.phonepe_name}</div>}
-                        <div className="text-[10px] text-slate-500 font-mono">{r.payer_vpa}</div>
-                      </td>
-                      <td className="px-1 py-0.5 border border-slate-300 text-right font-bold whitespace-nowrap">{rupees(r.amount)}</td>
-                      <td className="px-1 py-0.5 border border-slate-300 min-w-[230px] relative">
-                        {out ? (
-                          <span className="italic">डेटाबेस से बाहर{r.note ? ` — ${r.note}` : ''}</span>
-                        ) : picking?.key === r.key ? (
-                          <div data-noprint>
-                            <input autoFocus value={picking?.text || ''} onChange={e => setPicking({ key: r.key, text: e.target.value })}
-                              placeholder="ग्राहक नं. या नाम..." className="w-full px-1 border border-blue-500" />
-                            <div className="absolute z-20 left-0 right-0 bg-white border border-slate-400 shadow-lg max-h-56 overflow-auto">
-                              {!all && <div className="p-1 text-slate-500">ग्राहक लिस्ट लोड हो रही है...</div>}
-                              {found.map(c => (
-                                <button key={c.customer_id} onClick={async () => { setPicking(null); await save(r.key, { customer_id: c.customer_id, status: 'ok' }); }}
-                                  className="block w-full text-left px-1 py-0.5 hover:bg-blue-100 cursor-pointer">
-                                  <b className="font-mono text-blue-900">#{c.customer_id}</b> {c.name_hindi || c.name_eng}{c.region ? <span className="text-emerald-800"> · {c.region}</span> : null}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        ) : chosen ? (
-                          <div>
-                            <span className={done ? 'font-bold' : 'text-slate-500'}>#{chosen} {done ? r.customer_name : r.suggest_name}</span>
-                            {!done && r.suggest_from && <span className="ml-1 text-[10px] text-amber-800">(सुझाव: {r.suggest_from})</span>}
-                          </div>
-                        ) : <span className="text-red-700 font-bold">— ग्राहक नहीं मिला —</span>}
-                        {!done && !out && r.alternatives?.length > 0 && (
-                          <div className="text-[10px] text-slate-600">शायद: {r.alternatives.map((a: any) => (
-                            <button key={a.id} data-noprint onClick={() => save(r.key, { customer_id: a.id, status: 'ok' })} className="underline text-blue-800 mr-1 cursor-pointer">#{a.id} {a.name}</button>
-                          ))}</div>
-                        )}
-                        {!done && !out && r.warning && <div className="text-[10px] text-red-700">{r.warning}</div>}
-                      </td>
-                      <td className="px-1 py-0.5 border border-slate-300 w-[90px]">
-                        <input defaultValue={r.receipt_no || ''} placeholder={r.receipt_suggest || ''} key={`rec-${r.key}-${r.receipt_no}`}
-                          onBlur={e => { const v = e.target.value.trim(); if (v !== (r.receipt_no || '')) save(r.key, { receipt_no: v || null }); }}
-                          className="w-full px-1 border border-slate-300 font-mono" />
-                      </td>
-                      <td className="px-1 py-0.5 border border-slate-300 w-[110px]">
-                        <select value={r.hawker || ''} onChange={e => save(r.key, { hawker: e.target.value || null })} className="w-full border border-slate-300 bg-white">
-                          <option value="">—</option>
-                          {r.hawker && !hawkerOptions.some(o => o.value === r.hawker) && <option value={r.hawker}>{r.hawker}</option>}
-                          {hawkerOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                        </select>
-                      </td>
-                      <td className="px-1 py-0.5 border border-slate-300 whitespace-nowrap" data-noprint>
-                        {!done && !out && chosen && (
-                          <button onClick={() => save(r.key, { customer_id: chosen, status: 'ok' })} title="यही ग्राहक है — पक्का करें"
-                            className="px-1.5 mr-1 bg-emerald-600 text-white font-bold cursor-pointer">✓</button>
-                        )}
-                        {!out && (
-                          <button onClick={() => setPicking({ key: r.key, text: '' })} title="ग्राहक चुनें / बदलें" className="px-1.5 mr-1 border border-blue-500 text-blue-900 font-bold cursor-pointer">✎</button>
-                        )}
-                        {!out && !done && (
-                          <button onClick={() => { const note = prompt('यह जमा किसकी है? (जैसे BR, नकद बिक्री, दूसरा काम)'); if (note !== null) save(r.key, { status: 'out', customer_id: null, note: note.trim() || null }); }}
-                            title="ग्राहक की नहीं — डेटाबेस से बाहर" className="px-1.5 mr-1 border border-slate-500 text-slate-700 cursor-pointer">बाहर</button>
-                        )}
-                        {UPI_RECEIPTS_ON && done && !r.receipt_no && (
-                          <label title="इस जमा की UPI रसीद बनाने के लिए चुनें" className="mr-1 px-1 border border-emerald-600 text-emerald-800 font-bold cursor-pointer">
-                            <input type="checkbox" className="mr-0.5 align-middle" checked={ticked.has(r.key)}
-                              onChange={e => setTicked(t => { const n = new Set(t); if (e.target.checked) n.add(r.key); else n.delete(r.key); return n; })} />
-                            रसीद
-                          </label>
-                        )}
-                        {(done || out) && (
-                          <button onClick={() => save(r.key, { status: '' })} title="फिर से खोलें" className="px-1.5 border border-slate-400 text-slate-600 cursor-pointer">↺</button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        <div className="flex-1 min-h-0 flex gap-2">
+          {/* dates in the range, with how many credits each has */}
+          <div className="w-28 shrink-0 overflow-auto bg-white border border-[#808080]" data-noprint>
+            <button onClick={() => setDay('')} className={`block w-full text-left px-2 py-1 font-bold border-b ${day === '' ? 'bg-[#0A246A] text-white' : 'hover:bg-blue-50'}`}>सभी तारीखें</button>
+            {days.map(([d, n]) => (
+              <button key={d} onClick={() => setDay(d)} className={`block w-full text-left px-2 py-0.5 border-b border-slate-100 ${day === d ? 'bg-[#0A246A] text-white' : 'hover:bg-blue-50'}`}>
+                {dmy(d)} <span className={day === d ? 'text-blue-100' : 'text-slate-500'}>({n})</span>
+              </button>
+            ))}
+          </div>
+          <div className="flex-1 min-h-0 overflow-auto bg-slate-50 border border-[#808080]">
+            <div ref={sheetRef}>
+              <div className="px-2 py-1 font-bold text-[13px] text-black bg-white border-b">बैंक जमा: {day ? dmy(day) : `${dmy(from)} से ${dmy(to)}`} — {dayRows.filter(r => !r.parent_key).length} जमा, {rupees(dayTotal)}</div>
+              <BankMilanCards rows={dayRows} loading={loading} all={all} hawkerOptions={hawkerOptions} patch={patch} split={split} unsplit={unsplit}
+                receiptsOn={UPI_RECEIPTS_ON} ticked={ticked} toggleTick={(k, on) => setTicked(t => { const n = new Set(t); if (on) n.add(k); else n.delete(k); return n; })} />
+            </div>
           </div>
         </div>
         <div className="text-[10px] text-slate-600 shrink-0">
-          ✓ = सुझाया ग्राहक पक्का · ✎ = दूसरा ग्राहक चुनें · बाहर = ग्राहक की जमा नहीं · पक्का करने पर वह UPI ID उस ग्राहक की याद रहती है, अगली बार अपने-आप सुझाव आएगा।
+          ✓ सही है = सुझाया ग्राहक पक्का · ✗ गलत = यह सुझाव दोबारा नहीं आएगा · बदलें = दूसरा ग्राहक · डेटाबेस में नहीं = ग्राहक की जमा नहीं · + दूसरा खाता = एक जमा कई ग्राहकों में बाँटें। हर खाना छोड़ते ही अपने-आप सेव होता है।
         </div>
       </div>
     </div>

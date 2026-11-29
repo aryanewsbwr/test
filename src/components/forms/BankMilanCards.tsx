@@ -1,0 +1,216 @@
+'use client';
+
+// Bank Milan correction screen: one card per bank credit (split parts under it), as in Himanshu's tool.
+// Every box saves on its own when you leave it, and a save never puts back an older value over what is
+// being typed (spec "Bug to avoid"): each box keeps its own text while it is dirty or its save is running,
+// and the list is patched with the saved row instead of being reloaded.
+
+import React, { useEffect, useRef, useState } from 'react';
+import { CachedCustomer, searchCustomers } from '@/lib/customerCache';
+
+const rupees = (n: number) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const dmy = (iso: string) => (iso ? `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}` : '');
+
+type Patch = (key: string, data: Record<string, any>) => Promise<boolean>;
+
+// A text box that saves on blur and is never overwritten while its own change is pending
+function SaveOnBlur({ value, onSave, placeholder, className }: { value: string; onSave: (v: string) => Promise<boolean>; placeholder?: string; className?: string }) {
+  const [text, setText] = useState(value);
+  const dirty = useRef(false);
+  const saving = useRef(0);
+  useEffect(() => { if (!dirty.current && !saving.current) setText(value); }, [value]);
+  const flush = async () => {
+    const v = text.trim();
+    if (v === (value || '')) { dirty.current = false; return; }
+    const mine = ++saving.current;
+    const ok = await onSave(v);
+    // Clear only if nothing newer was typed meanwhile
+    if (mine === saving.current) { saving.current = 0; if (ok && text.trim() === v) dirty.current = false; }
+  };
+  return (
+    <input value={text} placeholder={placeholder}
+      onChange={e => { dirty.current = true; setText(e.target.value); }}
+      onBlur={flush}
+      onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+      className={className} />
+  );
+}
+
+function CustomerPicker({ all, onPick, onCancel }: { all: CachedCustomer[] | null; onPick: (c: CachedCustomer) => void; onCancel: () => void }) {
+  const [q, setQ] = useState('');
+  const found = all ? searchCustomers(all, q, 8) : [];
+  return (
+    <div className="relative mt-1">
+      <input autoFocus value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } if (e.key === 'Enter' && found[0]) onPick(found[0]); }}
+        placeholder="ग्राहक नं., नाम या मोबाइल..." className="w-full px-2 py-1 border-2 border-blue-500 rounded text-[13px]" />
+      <div className="absolute z-30 left-0 right-0 bg-white border border-slate-400 shadow-xl max-h-64 overflow-auto rounded">
+        {!all && <div className="p-2 text-slate-500">ग्राहक लिस्ट लोड हो रही है...</div>}
+        {found.map(c => (
+          <button key={c.customer_id} onMouseDown={e => { e.preventDefault(); onPick(c); }}
+            className="block w-full text-left px-2 py-1 hover:bg-blue-100 cursor-pointer border-b border-slate-100">
+            <b className="font-mono text-blue-900">#{c.customer_id}</b> {c.name_hindi || c.name_eng}
+            {c.name_hindi && <span className="text-slate-500 text-[11px]"> · {c.name_eng}</span>}
+            {c.region ? <span className="text-emerald-800 text-[11px]"> · {c.region}</span> : null}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export default function BankMilanCards(props: {
+  rows: any[];
+  loading: boolean;
+  all: CachedCustomer[] | null;
+  hawkerOptions: { value: string; label: string }[];
+  patch: Patch;
+  split: (key: string, amount: number, customerId: number | null) => Promise<boolean>;
+  unsplit: (key: string) => Promise<boolean>;
+  receiptsOn: boolean;
+  ticked: Set<string>;
+  toggleTick: (key: string, on: boolean) => void;
+}) {
+  const { rows, loading, all, hawkerOptions, patch, split, unsplit, receiptsOn, ticked, toggleTick } = props;
+  const [picking, setPicking] = useState<string | null>(null);
+  const [splitting, setSplitting] = useState<{ key: string; amount: string; cid: CachedCustomer | null } | null>(null);
+  const byId = React.useMemo(() => new Map((all || []).map(c => [c.customer_id, c])), [all]);
+  const nameOf = (id: any, fallback?: string) => {
+    const c = byId.get(Number(id));
+    return c ? (c.name_hindi || c.name_eng) : (fallback || '');
+  };
+
+  // Parts go under their credit; a part whose credit is not in the list shows on its own
+  const keys = new Set(rows.map(r => r.key));
+  const partsOf = new Map<string, any[]>();
+  for (const r of rows) if (r.parent_key && keys.has(r.parent_key)) partsOf.set(r.parent_key, [...(partsOf.get(r.parent_key) || []), r]);
+  const top = rows.filter(r => !(r.parent_key && keys.has(r.parent_key)));
+
+  if (loading) return <div className="p-4 text-center text-slate-500">लोड हो रहा है...</div>;
+  if (!rows.length) return <div className="p-4 text-center text-slate-500">इन तारीखों में कोई जमा नहीं। ऊपर से PNB स्टेटमेंट डालें या दूसरी तारीख चुनें।</div>;
+
+  const btn = 'px-2 py-0.5 rounded-full border text-[11.5px] font-bold cursor-pointer whitespace-nowrap';
+
+  const card = (r: any, isPart = false) => {
+    const done = r.status === 'ok';
+    const out = r.status === 'out';
+    const sug = !done && !out ? r.suggest_id : null;
+    const parts = partsOf.get(r.key) || [];
+    const rest = Math.round((Number(r.amount) - parts.reduce((t, p) => t + Number(p.amount), 0)) * 100) / 100;
+    const border = out ? 'border-l-slate-400' : done ? 'border-l-emerald-600' : sug ? 'border-l-amber-500' : 'border-l-red-600';
+    const display = r.phonepe_name || r.payer_name || '—';
+    const incomplete = !out && (!done || !r.receipt_no);
+    return (
+      <div key={r.key} className={`bg-white border border-slate-200 border-l-4 ${border} rounded-md shadow-sm ${isPart ? 'ml-6 mt-1' : 'mb-2'} px-3 py-2`}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[13px]">
+              {isPart && <span className="text-slate-500 mr-1">↳</span>}
+              <b>{display}</b>
+              {r.phonepe_name && r.payer_name && <span className="text-slate-500 text-[11px]"> (बैंक: {r.payer_name})</span>}
+            </div>
+            <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3">
+              <span>{dmy(r.credit_date)}</span>
+              {r.payer_mobile && <span>📱 {r.payer_mobile}</span>}
+              {r.payer_vpa && <span className="font-mono">{r.payer_vpa}</span>}
+              <span>UTR {String(r.key).replace(/-\d+$/, '').slice(-6)}</span>
+            </div>
+          </div>
+          <div className="text-right shrink-0">
+            <div className="text-[18px] font-extrabold text-slate-900">{rupees(r.amount)}</div>
+            {parts.length > 0 && <div className="text-[11px] text-slate-600">इसका बाकी हिस्सा {rupees(rest)}</div>}
+          </div>
+        </div>
+
+        {/* who paid */}
+        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px]">
+          {out ? (
+            <>
+              <span className="text-slate-600 font-bold">डेटाबेस से बाहर{r.note ? ` — ${r.note}` : ''}</span>
+              <button onClick={() => patch(r.key, { status: '' })} className={`${btn} border-slate-400 text-slate-600`}>↺ वापस</button>
+            </>
+          ) : done ? (
+            <>
+              <span className="font-bold text-emerald-800">{nameOf(r.customer_id, r.customer_name)} <span className="font-mono text-slate-500 text-[11px]">#{r.customer_id}</span></span>
+              <span className={`${btn} border-emerald-600 text-emerald-700 bg-emerald-50 cursor-default`}>✓ पक्का</span>
+              <button onClick={() => setPicking(r.key)} className={`${btn} border-blue-500 text-blue-800`}>बदलें</button>
+              <button onClick={() => patch(r.key, { status: '' })} className={`${btn} border-slate-400 text-slate-600`}>↺</button>
+            </>
+          ) : sug ? (
+            <>
+              <span className="text-amber-900">सुझाव: <b>{nameOf(sug, r.suggest_name)}</b> <span className="font-mono text-slate-500 text-[11px]">#{sug}</span></span>
+              {r.suggest_from && <span className="px-1.5 rounded bg-amber-100 text-amber-900 text-[11px] font-bold">{r.suggest_from}</span>}
+              <button onClick={() => patch(r.key, { customer_id: sug, status: 'ok' })} className={`${btn} border-emerald-600 text-emerald-700 hover:bg-emerald-50`}>✓ सही है</button>
+              <button onClick={() => patch(r.key, { rejected_id: sug, customer_id: null })} className={`${btn} border-red-500 text-red-700 hover:bg-red-50`}>✗ गलत</button>
+              <button onClick={() => setPicking(r.key)} className={`${btn} border-blue-500 text-blue-800`}>बदलें</button>
+            </>
+          ) : (
+            <>
+              <span className="font-bold text-red-700">ग्राहक नहीं चुना</span>
+              <button onClick={() => setPicking(r.key)} className={`${btn} border-blue-500 text-blue-800`}>ग्राहक चुनें</button>
+            </>
+          )}
+          {!out && !done && (
+            <button onClick={() => { const note = prompt('यह जमा किसकी है? (जैसे BR, Cash Sale, Adv, Raddi, Pamphlet)'); if (note !== null) patch(r.key, { status: 'out', customer_id: null, note: note.trim() || null }); }}
+              className={`${btn} border-slate-500 text-slate-700`}>डेटाबेस में नहीं</button>
+          )}
+          {!isPart && !out && (
+            <button onClick={() => setSplitting({ key: r.key, amount: '', cid: null })} className={`${btn} border-indigo-500 text-indigo-800`}>+ दूसरा खाता</button>
+          )}
+          {isPart && (
+            <button onClick={() => { if (confirm('यह हिस्सा हटाएँ? इसकी राशि वापस मूल जमा में जाएगी।')) unsplit(r.key); }} className={`${btn} border-red-400 text-red-700`}>हिस्सा हटाएँ</button>
+          )}
+        </div>
+        {!done && !out && r.warning && <div className="text-[11.5px] text-red-700 mt-0.5">⚠ {r.warning}</div>}
+        {!done && !out && r.alternatives?.length > 0 && (
+          <div className="text-[11.5px] text-slate-600 mt-0.5">शायद: {r.alternatives.map((a: any) => (
+            <button key={a.id} onClick={() => patch(r.key, { customer_id: a.id, status: 'ok' })} className="underline text-blue-800 mr-2 cursor-pointer">#{a.id} {nameOf(a.id, a.name)}</button>
+          ))}</div>
+        )}
+        {picking === r.key && (
+          <CustomerPicker all={all} onCancel={() => setPicking(null)}
+            onPick={async c => { setPicking(null); await patch(r.key, { customer_id: c.customer_id, status: 'ok' }); }} />
+        )}
+        {splitting?.key === r.key && (
+          <div className="mt-1 p-2 bg-indigo-50 border border-indigo-200 rounded">
+            <div className="flex items-center gap-2 text-[12px]">
+              <b>दूसरे ग्राहक का हिस्सा ₹</b>
+              <input autoFocus value={splitting!.amount} onChange={e => setSplitting({ ...splitting!, amount: e.target.value.replace(/[^\d.]/g, '') })}
+                className="w-20 px-1 py-0.5 border border-indigo-400 rounded text-right font-bold" />
+              <span className="text-slate-600">(बाकी {rupees(rest)})</span>
+              {splitting!.cid && <span className="font-bold text-emerald-800">{splitting!.cid.name_hindi || splitting!.cid.name_eng} #{splitting!.cid.customer_id}</span>}
+              <button disabled={!(Number(splitting!.amount) > 0)} onClick={async () => { if (await split(r.key, Number(splitting!.amount), splitting!.cid?.customer_id ?? null)) setSplitting(null); }}
+                className={`${btn} border-emerald-600 text-white bg-emerald-600 disabled:opacity-40`}>जोड़ें</button>
+              <button onClick={() => setSplitting(null)} className={`${btn} border-slate-400 text-slate-600`}>रद्द</button>
+            </div>
+            {!splitting!.cid && <CustomerPicker all={all} onCancel={() => setSplitting(null)} onPick={c => setSplitting(s => (s ? { ...s, cid: c } : s))} />}
+          </div>
+        )}
+
+        {/* receipt and hawker */}
+        {!out && (
+          <div className={`mt-1.5 flex flex-wrap items-center gap-3 text-[12px] ${incomplete ? '' : ''}`}>
+            <label className="flex items-center gap-1 text-slate-600">रसीद नं.
+              <SaveOnBlur value={r.receipt_no || ''} placeholder={r.receipt_suggest || ''} onSave={v => patch(r.key, { receipt_no: v || null })}
+                className="w-24 px-1.5 py-0.5 border border-slate-300 rounded font-mono font-bold text-slate-900" />
+            </label>
+            <label className="flex items-center gap-1 text-slate-600">हॉकर
+              <select value={r.hawker || ''} onChange={e => patch(r.key, { hawker: e.target.value || null })} className="px-1 py-0.5 border border-slate-300 rounded bg-white">
+                <option value="">—</option>
+                {r.hawker && !hawkerOptions.some(o => o.value === r.hawker) && <option value={r.hawker}>{r.hawker}</option>}
+                {hawkerOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </label>
+            {receiptsOn && done && !r.receipt_no && (
+              <label className="flex items-center gap-1 font-bold text-emerald-800 cursor-pointer">
+                <input type="checkbox" checked={ticked.has(r.key)} onChange={e => toggleTick(r.key, e.target.checked)} /> UPI रसीद बनाएँ
+              </label>
+            )}
+          </div>
+        )}
+        {parts.map(p => card(p, true))}
+      </div>
+    );
+  };
+
+  return <div className="p-2 bg-slate-50">{top.map(r => card(r))}</div>;
+}

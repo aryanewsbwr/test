@@ -88,6 +88,7 @@ export async function GET(req: NextRequest) {
       let sug: { id: number; from: string } | null = null;
       let alts: number[] = [];
       const warn: string[] = [];
+      const rejected = Number(c.rejected_id) || null;
       if (c.status !== 'ok' && c.status !== 'out') {
         // 1. this UPI ID was confirmed for a customer before
         const link = c.payer_vpa ? linkOf.get(String(c.payer_vpa).toLowerCase()) : null;
@@ -120,6 +121,9 @@ export async function GET(req: NextRequest) {
           if (best.length === 1) sug = { id: best[0], from: 'PhonePe नाम' };
           else if (best.length > 1 && !alts.length) alts = best.slice(0, 6);
         }
+        // ✗ गलत: that customer is not suggested again for this credit
+        if (sug && rejected && sug.id === rejected) { sug = null; warn.push('पिछला सुझाव गलत बताया गया था'); }
+        alts = alts.filter(a => a !== rejected);
         if (sug && payer && !fits(sug.id)) warn.push('भेजने वाले का नाम अलग — जाँचें');
         if (sug && !c.receipt_no) {
           const rec = sameAmount.find(r => r.customer_id === sug!.id);
@@ -197,15 +201,55 @@ export async function POST(req: NextRequest) {
       const key = String(body.key || '');
       const d = body.data || {};
       const patch: any = { updated_at: new Date().toISOString(), updated_by: user };
-      for (const k of ['customer_id', 'status', 'note', 'receipt_no', 'hawker']) if (k in d) patch[k] = d[k] === '' && k === 'customer_id' ? null : d[k];
+      for (const k of ['customer_id', 'status', 'note', 'receipt_no', 'hawker', 'rejected_id']) if (k in d) patch[k] = d[k] === '' && (k === 'customer_id' || k === 'rejected_id') ? null : d[k];
       if (patch.status === 'ok' && !patch.customer_id) return NextResponse.json({ error: 'पक्का करने के लिए ग्राहक चुनें' }, { status: 400 });
-      const { data: saved, error } = await db.from('bank_credits').update(patch).eq('key', key).select('payer_vpa, customer_id, status').maybeSingle();
-      if (error) throw new Error(error.message);
+      const { data: saved, error } = await db.from('bank_credits').update(patch).eq('key', key).select('*').maybeSingle();
+      if (error) {
+        if (/rejected_id/.test(error.message)) return NextResponse.json({ error: 'पहले supabase/bank_milan_v2.sql एक बार चलाएँ (✗ गलत के लिए)' }, { status: 400 });
+        throw new Error(error.message);
+      }
       if (!saved) return NextResponse.json({ error: 'यह जमा नहीं मिली' }, { status: 404 });
       // Confirmed: this UPI ID is that customer's from now on
       if (saved.status === 'ok' && saved.payer_vpa && saved.customer_id) {
         await db.from('upi_id_links').upsert({ vpa: String(saved.payer_vpa).toLowerCase(), customer_id: saved.customer_id, set_at: new Date().toISOString() }, { onConflict: 'vpa' });
       }
+      return NextResponse.json({ ok: true, row: saved });
+    }
+
+    // One credit shared by several customers (Paytm, a family paying together): a part with its own amount and
+    // customer, key "<credit>-1", "-2"... The credit keeps the rest. Parts can not be more than the credit.
+    if (body.action === 'split') {
+      const key = String(body.key || '');
+      const amount = Math.round(Number(body.amount) * 100) / 100;
+      const cid = Number(body.customer_id) || null;
+      if (!(amount > 0)) return NextResponse.json({ error: 'हिस्से की राशि लिखें' }, { status: 400 });
+      const { data: parent, error: pErr } = await db.from('bank_credits').select('*').eq('key', key).maybeSingle();
+      if (pErr) throw new Error(pErr.message);
+      if (!parent) return NextResponse.json({ error: 'यह जमा नहीं मिली' }, { status: 404 });
+      if (parent.parent_key) return NextResponse.json({ error: 'हिस्से को फिर से नहीं बाँट सकते — मूल जमा पर "+ दूसरा खाता" दबाएँ' }, { status: 400 });
+      const { data: parts, error: sErr } = await db.from('bank_credits').select('key, amount').eq('parent_key', key);
+      if (sErr) throw new Error(sErr.message);
+      const used = (parts || []).reduce((t: number, p: any) => t + Number(p.amount), 0);
+      if (used + amount > Number(parent.amount) + 0.001) return NextResponse.json({ error: `हिस्से जमा (₹${parent.amount}) से ज़्यादा हो जाएँगे — बाकी ₹${Math.round((Number(parent.amount) - used) * 100) / 100}` }, { status: 400 });
+      const n = Math.max(0, ...(parts || []).map((p: any) => Number(String(p.key).split('-').pop()) || 0)) + 1;
+      const now = new Date().toISOString();
+      const row = {
+        key: `${key}-${n}`, txn_no: parent.txn_no, credit_date: parent.credit_date, amount, narration: parent.narration,
+        payer_name: parent.payer_name, payer_bank: parent.payer_bank, payer_vpa: parent.payer_vpa, payer_mobile: parent.payer_mobile,
+        phonepe_name: parent.phonepe_name, parent_key: key, customer_id: cid, status: cid ? 'ok' : '', updated_by: user, created_at: now, updated_at: now
+      };
+      const { error } = await db.from('bank_credits').insert(row);
+      if (error) throw new Error(error.message);
+      return NextResponse.json({ ok: true, row });
+    }
+
+    // Remove a split part (its amount goes back to the credit)
+    if (body.action === 'unsplit') {
+      const key = String(body.key || '');
+      const { data: part } = await db.from('bank_credits').select('key, parent_key').eq('key', key).maybeSingle();
+      if (!part?.parent_key) return NextResponse.json({ error: 'यह हिस्सा नहीं है' }, { status: 400 });
+      const { error } = await db.from('bank_credits').delete().eq('key', key);
+      if (error) throw new Error(error.message);
       return NextResponse.json({ ok: true });
     }
 

@@ -132,5 +132,5 @@ export function nameFit(payer: string, customerName: string): { fit: number; wor
 // The hawker codes used in Himanshu's register
 export const HAWKER_CODES: Record<string, string> = {
   sala: 'Salam', pawa: 'PawanKaluDada', kalu: 'PawanKaluDada', duka: 'दुकान (Office)', para: 'Paras',
-  nemi: 'Nemi Nath Ji', jagd: 'Jagdish', swa: 'Swapnil'
+  nemi: 'Nemi Nath Ji', jagd: 'Jagdish', swap: 'Swapnil'
 };
