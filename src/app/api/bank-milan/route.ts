@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { currentUser, refuseWithout } from '@/lib/auth';
 import { fySuffix } from '@/lib/financialYear';
 import { matchCredit, confirmedVpaMap } from '@/lib/bankMilanMatch';
+import { buildDouble } from '@/lib/bankDouble';
 import { balancesFor, latestBill, collectorName, todayIndia } from '@/lib/mobile';
 
 export const dynamic = 'force-dynamic';
@@ -59,6 +60,56 @@ async function readRecentReceipts() {
   }).filter(r => r.day);
 }
 
+// Every row of a table, paged in a fixed order (several columns, so pages never overlap)
+async function pagedRows(table: string, columns: string, order: string[], newestFirst = false, max = Infinity) {
+  const rows: any[] = [];
+  for (let from = 0; from < max; from += 1000) {
+    let q: any = db.from(table).select(columns);
+    for (const o of order) q = q.order(o, { ascending: !newestFirst });
+    const { data, error } = await q.range(from, Math.min(from + 999, max - 1));
+    if (error) throw new Error(`${table}: ${error.message}`);
+    rows.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return rows;
+}
+
+// डबल / ज़्यादा जमा (Himanshu's double.py): live balances for the year, kept 10 minutes (the data limit)
+let doubleCache: { at: number; data: any } | null = null;
+async function doubleReport() {
+  if (doubleCache && Date.now() - doubleCache.at < 10 * 60 * 1000) return doubleCache.data;
+  const fy = fySuffix();
+  const [{ byId }, regions, headers, lines, receiptTotals, recentReceipts, issues, collect, bank] = await Promise.all([
+    customers(),
+    db.from('region').select('region_id, name').then(({ data }) => data || []),
+    pagedRows(`billno${fy}`, 'customer_id, bill_id, month, due_amt, del_amt, dis_amt', ['bill_id', 'customer_id', 'month']),
+    pagedRows(`bill${fy}`, 'customer_id, bill_id, total_amt', ['id']),
+    pagedRows(`receipt${fy}`, 'customer_id, mal_recp_amt, less_amt', ['id']),
+    // the receipts of the last weeks (20-10 onward is well inside the latest 15,000)
+    pagedRows(`receipt${fy}`, 'customer_id, mal_recp_amt, less_amt, month, recp_date, remarks', ['id'], true, 15000),
+    db.from(`receiptissue${fy}`).select('*').then(({ data }) => data || []),
+    db.from('collect').select('*').then(({ data }) => data || []),
+    allRows('bank_credits', 'customer_id, status, credit_date, amount, payer_name, receipt_no', 'key')
+  ]);
+  const data = buildDouble({
+    customers: byId,
+    regions: new Map((regions as any[]).map(r => [Number(r.region_id), String(r.name || '').trim()])),
+    headers, lines, receiptTotals, recentReceipts, issues: issues as any[],
+    collectors: new Map((collect as any[]).map(c => [Number(c.Collect_id ?? c.collect_id), String(c.name || '').trim()])),
+    bankCredits: bank as any[]
+  });
+  const months = headers.map((h: any) => String(h.month)).filter((m: string) => m.toLowerCase() !== 'dues');
+  const order = ['april', 'may', 'june', 'july', 'aug', 'sept', 'oct', 'nov', 'dec', 'jan', 'feb', 'march'];
+  const last = months.reduce((best: string, m: string) => {
+    const i = order.findIndex(x => m.toLowerCase().startsWith(x.slice(0, 3)));
+    const j = order.findIndex(x => best.toLowerCase().startsWith(x.slice(0, 3)));
+    return i > j ? m : best;
+  }, 'April');
+  const out = { ...data, last_month: last, made_at: new Date().toISOString() };
+  doubleCache = { at: Date.now(), data: out };
+  return out;
+}
+
 const dayGap = (a: string, b: string) => Math.abs((Date.parse(a) - Date.parse(b)) / 86400000);
 const nameOf = (c: any) => (c ? String(c.name_hindi_unicode || c.name_eng || '').trim() : '');
 
@@ -68,6 +119,7 @@ export async function GET(req: NextRequest) {
   if (refused) return refused;
   try {
     const p = req.nextUrl.searchParams;
+    if (p.get('report') === 'double') return NextResponse.json(await doubleReport());
     const from = p.get('from') || '2000-01-01', to = p.get('to') || '2999-12-31', show = p.get('show') || 'pending';
     let q = db.from('bank_credits').select('*').gte('credit_date', from).lte('credit_date', to).order('credit_date', { ascending: false }).order('key');
     if (show === 'pending') q = q.eq('status', '');
