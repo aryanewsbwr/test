@@ -6,7 +6,8 @@ import { useWindowActive } from '@/components/MdiWindow';
 import { allCustomers, CachedCustomer, searchCustomers } from '@/lib/customerCache';
 import { HAWKER_CODES, parseCsv, parsePhonePeStatement, parsePnbStatement } from '@/lib/bankMilan';
 import { printRegister } from '@/lib/bankRegisterPrint';
-import { nameReceiptHtml, pendingCheckHtml, printHtml } from '@/lib/bankPendingPrint';
+import { nameReceiptHtml, pendingCheckHtml, printHtml, openHtml } from '@/lib/bankPendingPrint';
+import { regionsHtml } from '@/lib/bankRegions';
 import { doubleHtml } from '@/lib/bankDouble';
 import { checkHtml } from '@/lib/bankCheck';
 import DateInput from '@/components/DateInput';
@@ -184,6 +185,26 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
     } catch (err: any) { setMsg({ text: err.message, error: true }); }
   };
 
+  // Region / हॉकर वार UPI सूची (his five sheets in one window)
+  const openRegions = async () => {
+    setMsg({ text: 'सूची बन रही है...' });
+    try {
+      const [a, b] = await Promise.all([
+        fetch(`/api/bank-milan?from=2026-10-27&to=${isoDay(new Date())}&show=all`, { cache: 'no-store' }).then(r => r.json()),
+        fetch('/api/bank-milan?report=receipts', { cache: 'no-store' }).then(r => r.json())
+      ]);
+      if (a.error || b.error) throw new Error(a.error || b.error);
+      const regionNo = new Map<number, number>();
+      for (const r of a.rows || []) {
+        const id = Number(r.status === 'ok' ? r.customer_id : r.suggest_id);
+        if (id && r.region_id) regionNo.set(id, Number(r.region_id));
+      }
+      const names = new Map((all || []).map(c => [c.customer_id, c.region]));
+      setMsg(null);
+      openHtml(regionsHtml(a.rows || [], b.receipts || {}, cid => ({ no: regionNo.get(cid) || 0, name: names.get(cid) || '' }), isoDay(new Date())));
+    } catch (err: any) { setMsg({ text: err.message, error: true }); }
+  };
+
   const readFile = (file: File) => new Promise<string>((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result || ''));
@@ -347,6 +368,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
           <button onClick={() => printList('jaanch')} title="जिनका ग्राहक अभी तय नहीं — पुरानी तारीख पहले, लिखने के लिए खाली खाने (A4 आड़ा)" className="px-2 py-1 bg-[#7A3B00] text-white font-bold cursor-pointer">📋 बाकी जाँच</button>
           <button onClick={printDouble} title="जिन ग्राहकों ने बकाया से ₹5 से ज़्यादा जमा किया — डबल (UPI + हॉकर), दो रसीदें, एडवांस, पुराना एडवांस (A4 आड़ा)" className="px-2 py-1 bg-[#8B0000] text-white font-bold cursor-pointer">📋 डबल / ज़्यादा जमा</button>
           <button onClick={runCheck} title="पक्की जमा को पुराने सॉफ्टवेयर की रसीदों से मिलाएँ: फ़र्क, दोहरी, कई, रसीद नहीं — और जहाँ एक ही रसीद मिले वहाँ रसीद नं. भरें" className="px-2 py-1 bg-[#004D40] text-white font-bold cursor-pointer">🔎 SQL जाँच</button>
+          <button onClick={openRegions} title="Region वार और हॉकर वार UPI सूची, सारांश के साथ — पाँच सूचियाँ, ऊपर से चुनें और छापें" className="px-2 py-1 bg-[#1F4E78] text-white font-bold cursor-pointer">📋 Region / हॉकर</button>
           <label title="हिमांशु का पैकेज: Bank_Milaan_Master.csv और edits.jsonl दोनों एक साथ चुनें" className="px-2 py-1 bg-[#E6F4FE] hover:bg-[#C8E8FA] border border-[#006699] text-blue-900 font-bold cursor-pointer whitespace-nowrap">
             हिमांशु पैकेज
             <input type="file" multiple accept=".csv,.jsonl,text/csv" className="hidden" onChange={e => { const fs = Array.from(e.target.files || []); e.target.value = ''; if (fs.length) importPackage(fs); }} />

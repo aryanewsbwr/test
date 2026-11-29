@@ -3,7 +3,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { currentUser, refuseWithout } from '@/lib/auth';
 import { fySuffix } from '@/lib/financialYear';
 import { matchCredit, confirmedVpaMap } from '@/lib/bankMilanMatch';
-import { buildDouble } from '@/lib/bankDouble';
+import { buildDouble, receiptDay, SINCE } from '@/lib/bankDouble';
 import { buildCheck } from '@/lib/bankCheck';
 import { balancesFor, latestBill, collectorName, todayIndia } from '@/lib/mobile';
 
@@ -130,6 +130,37 @@ async function checkReport() {
   return { ...data, names };
 }
 
+// Receipts since 20-10 of every customer who has a bank credit (for the region / hawker lists)
+async function receiptsSince() {
+  const fy = fySuffix();
+  const [credits, receipts, issues, collect] = await Promise.all([
+    allRows('bank_credits', 'customer_id', 'key'),
+    pagedRows(`receipt${fy}`, 'customer_id, mal_recp_amt, less_amt, month, recp_date, remarks', ['id'], true, 15000),
+    db.from(`receiptissue${fy}`).select('*').then(({ data }) => data || []),
+    db.from('collect').select('*').then(({ data }) => data || [])
+  ]);
+  const wanted = new Set((credits as any[]).map(c => Number(c.customer_id)).filter(Boolean));
+  const names = new Map((collect as any[]).map(c => [Number(c.Collect_id ?? c.collect_id), String(c.name || '').trim()]));
+  const books = [...(issues as any[])].sort((a, b) => Number(a.sno || 0) - Number(b.sno || 0));
+  const out: Record<string, { no: string; day: string; amount: number; by: string; month: string }[]> = {};
+  for (const r of receipts) {
+    const cid = Number(r.customer_id);
+    if (!wanted.has(cid)) continue;
+    let x: any = {};
+    try { x = JSON.parse(r.remarks || '{}') || {}; } catch { /* plain text */ }
+    const day = receiptDay(x, r.recp_date);
+    if (!day || day < SINCE) continue;
+    const no = String(x.manual_rep_no || x.mal_rep_no || '').trim();
+    let collect: number | null = null;
+    for (const b of books) if (Number(no) >= Number(b.ReceiptFrom) && Number(no) <= Number(b.ReceiptTo)) collect = Number(b.Collect_id);
+    const list = (out[cid] ||= []);
+    const same = list.find(e => e.no === no && no);
+    if (same) { same.amount += Number(r.mal_recp_amt || 0); continue; }
+    list.push({ no, day, amount: Number(r.mal_recp_amt || 0), by: collect ? names.get(collect) || '' : String(x.agent || ''), month: String(r.month || '') });
+  }
+  return { receipts: out };
+}
+
 const dayGap = (a: string, b: string) => Math.abs((Date.parse(a) - Date.parse(b)) / 86400000);
 const nameOf = (c: any) => (c ? String(c.name_hindi_unicode || c.name_eng || '').trim() : '');
 
@@ -141,6 +172,7 @@ export async function GET(req: NextRequest) {
     const p = req.nextUrl.searchParams;
     if (p.get('report') === 'double') return NextResponse.json(await doubleReport());
     if (p.get('report') === 'check') return NextResponse.json(await checkReport());
+    if (p.get('report') === 'receipts') return NextResponse.json(await receiptsSince());
     const from = p.get('from') || '2000-01-01', to = p.get('to') || '2999-12-31', show = p.get('show') || 'pending';
     let q = db.from('bank_credits').select('*').gte('credit_date', from).lte('credit_date', to).order('credit_date', { ascending: false }).order('key');
     if (show === 'pending') q = q.eq('status', '');

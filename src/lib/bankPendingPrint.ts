@@ -131,3 +131,12 @@ export function printHtml(html: string) {
   win.document.write(withPrint);
   win.document.close();
 }
+
+// Opens a page in its own window without printing (it has its own print button)
+export function openHtml(html: string) {
+  const win = window.open('', '_blank');
+  if (!win) { alert('विंडो नहीं खुली — ब्राउज़र में pop-up की अनुमति दें'); return; }
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+}
