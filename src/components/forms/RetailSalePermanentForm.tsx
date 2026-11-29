@@ -763,7 +763,7 @@ export default function RetailSalePermanentForm({
                     <div
                       key={c.customer_id}
                       onMouseDown={() => handleSelectCustomer(c)}
-                      className="d2-title p-1.5 hover:bg-[#0A246A] hover:text-white cursor-pointer flex justify-between items-center text-left"
+                      className="p-1.5 hover:bg-[#0A246A] hover:text-white cursor-pointer flex justify-between items-center text-left"
                     >
                       <div>
                         <strong className="text-blue-900 group-hover:text-white font-mono">#{c.customer_id}</strong>
@@ -1272,7 +1272,7 @@ export default function RetailSalePermanentForm({
                       handleSelectCustomer(c);
                       setIsFindOpen(false);
                     }}
-                    className="d2-title p-1.5 hover:bg-[#0A246A] hover:text-white cursor-pointer flex justify-between items-center"
+                    className="p-1.5 hover:bg-[#0A246A] hover:text-white cursor-pointer flex justify-between items-center"
                   >
                     <div>
                       <strong className="text-blue-900 group-hover:text-white font-mono">#{c.customer_id}</strong> - {c.name_eng}

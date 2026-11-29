@@ -586,7 +586,7 @@ export default function DiscontinueForm({
                       <div 
                         key={c.customer_id}
                         onClick={() => handleSelectCustomer(c)}
-                        className="d2-title p-1.5 hover:bg-[#0A246A] hover:text-white cursor-pointer border-b border-slate-100 flex items-center justify-between text-xs"
+                        className="p-1.5 hover:bg-[#0A246A] hover:text-white cursor-pointer border-b border-slate-100 flex items-center justify-between text-xs"
                       >
                         <div>
                           <strong className="text-blue-900 group-hover:text-white font-mono">#{c.customer_id}</strong>

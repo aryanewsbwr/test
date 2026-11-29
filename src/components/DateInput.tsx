@@ -11,15 +11,17 @@ export function isoToDmy(iso: string): string {
   return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
 }
 
-// "05-11-2026", "5/11/2026", "05.11.2026", "05112026" -> "2026-11-05"; anything else (or a date that does not exist) -> null
+// "05-11-2026", "5/11/2026", "05.11.2026", "05112026", and short ddmmyy "051126" / "05-11-26" -> "2026-11-05";
+// anything else (or a date that does not exist) -> null. A two-digit year is 20yy.
 export function dmyToIso(text: string): string | null {
   const t = (text || '').trim();
   let d: number, mo: number, y: number;
-  const digits = /^(\d{2})(\d{2})(\d{4})$/.exec(t);
-  const parts = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(t);
+  const digits = /^(\d{2})(\d{2})(\d{4}|\d{2})$/.exec(t);
+  const parts = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})$/.exec(t);
   if (digits) { d = +digits[1]; mo = +digits[2]; y = +digits[3]; }
   else if (parts) { d = +parts[1]; mo = +parts[2]; y = +parts[3]; }
   else return null;
+  if (y < 100) y += 2000;
   if (y < 1900 || y > 2099 || mo < 1 || mo > 12 || d < 1) return null;
   const last = new Date(y, mo, 0).getDate();
   if (d > last) return null;
@@ -78,14 +80,15 @@ export default function DateInput({ value, onValue, min, max, id, className, aut
         id={id}
         type="text"
         inputMode="numeric"
-        placeholder="dd-mm-yyyy"
+        placeholder="ddmmyy"
         value={text}
         autoFocus={autoFocus}
         disabled={disabled}
         title={title || (bad ? (outOfRange ? 'तारीख सीमा से बाहर है' : 'तारीख dd-mm-yyyy में लिखें') : undefined)}
         onChange={e => change(e.target.value)}
-        // Leaving the box with an unfinished or wrong date puts back the date that will really be saved
-        onBlur={() => { if (text !== '' && !dmyToIso(text)) setText(isoToDmy(value)); }}
+        // Leaving the box: a short date is shown in full (22-11-26 -> 22-11-2026); an unfinished or wrong
+        // date puts back the date that will really be saved
+        onBlur={() => { if (text !== '') setText(isoToDmy(dmyToIso(text) || value)); }}
         onKeyDown={onKeyDown}
         className={`${className || ''} ${grow ? 'flex-1 min-w-0' : 'w-[6.5rem]'} ${bad ? '!border-red-600 !text-red-700' : ''}`}
       />
