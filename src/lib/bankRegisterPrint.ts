@@ -1,0 +1,157 @@
+// बैंक जमा रजिस्टर: the day sheet and the full register, printed on A4 exactly as Himanshu's book.py
+// ("Bank Milan — Integration Spec", 29-Nov-2026, Reports and prints, 1–2 Register layout).
+// A4 portrait, margins 8 mm top, 11 mm bottom, 18 mm left and right; even page count; no agency header;
+// rows 7.4 mm so receipt numbers can be written by hand; unconfirmed names small and light grey.
+
+export type RegisterRow = {
+  key: string; txn_no?: string | null; credit_date: string; amount: number;
+  payer_name?: string | null; payer_mobile?: string | null; phonepe_name?: string | null; parent_key?: string | null;
+  status?: string | null; customer_id?: number | null; customer_name?: string | null;
+  suggest_id?: number | null; suggest_name?: string | null; note?: string | null; receipt_no?: string | null; hawker?: string | null;
+};
+
+const esc = (s: any) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+const dmy = (iso: string) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
+const dm = (iso: string) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}`;
+const money = (n: number) => Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+
+// Millimetres of the page the table can use (297 - 8 top - 11 bottom, less the title line)
+const ROW = 7.4, ROW_MIN = 5.4, BAND = 5.2;
+
+function utrOf(r: RegisterRow) {
+  const base = String(r.key).replace(/-\d+$/, '');
+  return /^\d{12}$/.test(base) ? base.slice(-6) : (r.txn_no || base.split('_')[0] || '');
+}
+
+function nameCell(r: RegisterRow) {
+  if (r.status === 'out') return `<span class="grey">डेटाबेस से बाहर${r.note ? ' — ' + esc(r.note) : ''}</span>`;
+  if (r.status === 'ok' && r.customer_id) return `<span class="hn">${esc(r.customer_name || '')}</span> <span class="id">#${r.customer_id}</span>`;
+  if (r.suggest_id) return `<span class="sug">? ${esc(r.suggest_name || '')} #${r.suggest_id}</span>`;
+  if (r.phonepe_name) return `<span class="sug">PhonePe: ${esc(r.phonepe_name)}</span>`;
+  return '';
+}
+
+const incomplete = (r: RegisterRow) => r.status !== 'out' && (r.status !== 'ok' || !r.receipt_no);
+
+function dataRow(r: RegisterRow, h: number) {
+  const part = !!r.parent_key;
+  return `<tr class="${incomplete(r) ? 'todo' : ''}" style="height:${h}mm">
+<td>${dm(r.credit_date)}</td><td>${part ? '' : esc(utrOf(r))}</td>
+<td>${part ? '↳ ' : ''}${esc(r.payer_name || '')}</td><td>${esc(r.payer_mobile || '')}</td>
+<td class="amt">${money(r.amount)}</td><td class="name">${nameCell(r)}</td>
+<td class="rec">${esc(r.receipt_no || '')}</td><td class="hk">${esc(r.hawker || '')}</td></tr>`;
+}
+const bandRow = (iso: string) => `<tr class="band" style="height:${BAND}mm"><td colspan="8">${dmy(iso)}</td></tr>`;
+
+// Credits grouped by day; a split part follows its own credit
+function byDay(rows: RegisterRow[], newestFirst: boolean) {
+  const parts = new Map<string, RegisterRow[]>();
+  for (const r of rows) if (r.parent_key) parts.set(r.parent_key, [...(parts.get(r.parent_key) || []), r]);
+  const top = rows.filter(r => !r.parent_key || !rows.some(x => x.key === r.parent_key));
+  // Within a day, the bank statement's own order: Txn No letter (S, T, U...), then the number, largest first
+  const txn = (r: RegisterRow) => { const m = /^([A-Z]*)(\d+)/.exec(String(r.txn_no || '')); return m ? [m[1], Number(m[2])] as const : ['~', 0] as const; };
+  top.sort((a, b) => a.credit_date.localeCompare(b.credit_date) || txn(a)[0].localeCompare(txn(b)[0]) || txn(b)[1] - txn(a)[1] || String(a.key).localeCompare(String(b.key)));
+  const days = new Map<string, RegisterRow[]>();
+  for (const r of top) days.set(r.credit_date, [...(days.get(r.credit_date) || []), r, ...(parts.get(r.key) || []).sort((a, b) => a.key.localeCompare(b.key))]);
+  const list = Array.from(days);
+  return newestFirst ? list.reverse() : list;
+}
+
+const COLS = '<colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><col class="c5"><col class="c6"><col class="c7"><col class="c8"></colgroup>';
+const HEAD = '<thead><tr><th>तारीख</th><th>UTR</th><th>भेजने वाला</th><th>मोबाइल</th><th>राशि ₹</th><th>ग्राहक का नाम</th><th>रसीद नं.</th><th>हॉकर</th></tr></thead>';
+
+export function registerHtml(rows: RegisterRow[], mode: 'day' | 'book'): string {
+  const days = byDay(rows, mode === 'book');
+  const credits = rows.filter(r => !r.parent_key);
+  const first = days.length ? (mode === 'book' ? days[days.length - 1][0] : days[0][0]) : '';
+  const last = days.length ? (mode === 'book' ? days[0][0] : days[days.length - 1][0]) : '';
+  const lineCount = days.reduce((n, [, list]) => n + list.length, 0);
+
+  // Pages are made here, not by the browser: each page is its own table with the header, rows have fixed
+  // heights, so the number of pages (even, for duplex) and the blank rows are exact. A little room is kept
+  // for the thin borders.
+  const CAP_FIRST = 268 - 9 - 7, CAP_NEXT = 268 - 7;
+  type Item = { h: number; html: string };
+  const items: Item[] = [];
+  let rowH = ROW;
+  if (mode === 'day') {
+    // Must fit on one page: rows shrink down to 5.4 mm before spilling
+    const fixed = days.length * BAND;
+    if (lineCount * ROW + fixed > CAP_FIRST) rowH = Math.max(ROW_MIN, Math.floor(((CAP_FIRST - fixed) / lineCount) * 10) / 10);
+  }
+  const blank = (h: number): Item => ({ h, html: `<tr style="height:${h}mm"><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>` });
+  const paginate = (list: Item[]) => {
+    const pages: Item[][] = [[]];
+    let left = CAP_FIRST;
+    for (const it of list) {
+      if (it.h > left + 0.01) { pages.push([]); left = CAP_NEXT; }
+      pages[pages.length - 1].push(it);
+      left -= it.h;
+    }
+    return { pages, left };
+  };
+  let fillAt = 0;
+  days.forEach(([d, list], i) => {
+    items.push({ h: BAND, html: bandRow(d) });
+    for (const r of list) items.push({ h: rowH, html: dataRow(r, rowH) });
+    if (mode === 'book' && i === 0) fillAt = items.length;      // book: blanks right after the latest day
+  });
+  if (mode === 'day') fillAt = items.length;                     // day sheet: blanks at the end
+  const { left } = paginate(items);
+  const blanks = Math.max(0, Math.floor((left + 0.001) / rowH));
+  items.splice(fillAt, 0, ...Array.from({ length: blanks }, () => blank(rowH)));
+  const { pages } = paginate(items);
+  // Duplex: an even number of pages, the last one blank when needed
+  const evenPage = mode === 'book' && pages.length % 2 === 1;
+  const title = `बैंक जमा रजिस्टर — ${first ? dmy(first) : ''} से ${last ? dmy(last) : ''}`;
+
+  return `<!doctype html><html lang="hi"><head><meta charset="utf-8"><title>${esc(title)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;700&family=Noto+Sans:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+  @page { size: A4 portrait; margin: 8mm 18mm 11mm 18mm; @bottom-center { content: "पेज " counter(page); font: 9pt 'Noto Sans Devanagari', sans-serif; } }
+  html, body { margin: 0; padding: 0; background: #fff; }
+  body { font-family: 'Noto Sans', 'Noto Sans Devanagari', sans-serif; color: #111; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  h1 { font: 700 13pt 'Noto Sans Devanagari', 'Noto Sans', sans-serif; margin: 0 0 2mm; height: 7mm; }
+  h1 small { font-weight: 400; font-size: 7pt; color: #555; margin-left: 4mm; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 8.3pt; }
+  thead { display: table-header-group; }
+  th { background: #1F4E78; color: #fff; text-align: left; font: 700 8pt 'Noto Sans Devanagari', sans-serif; padding: 1mm; height: 7mm; border: 0.2mm solid #888; }
+  td { border: 0.2mm solid #999; padding: 0 1mm; vertical-align: middle; overflow: hidden; white-space: nowrap; text-overflow: clip; max-height: 7.4mm; }
+  tr > td { line-height: 1.1; }
+  tr { break-inside: avoid; page-break-inside: avoid; }
+  tr.todo td { background: #fff9d9; }
+  tr.band td { background: #E6EEF7; font-weight: 700; font-size: 7.5pt; }
+  td.amt { text-align: right; }
+  td.name { vertical-align: top; padding-top: 0.6mm; font-family: 'Noto Sans Devanagari', 'Noto Sans', sans-serif; white-space: nowrap; text-overflow: ellipsis; line-height: 1.15; }
+  td.rec { font-weight: 700; font-size: 10pt; }
+  .hn { font-size: 9.5pt; }
+  .id { color: #777; font-size: 8pt; }
+  .sug { font-size: 6.2pt; color: #aaa; font-style: italic; }
+  .grey { color: #888; font-size: 7.5pt; }
+  table.brk { break-after: page; }
+  .blankpage { height: 5mm; }
+  thead tr { height: 7mm; }
+  th { height: auto; padding: 0 1mm; }
+  col.c1 { width: 6% } col.c2 { width: 7% } col.c3 { width: 10.5% } col.c4 { width: 11% } col.c5 { width: 5.5% }
+  col.c6 { width: 40% } col.c7 { width: 13.5% } col.c8 { width: 6.5% }
+</style></head><body>
+<h1>${esc(title)} <small>हल्के “?” वाले नाम पक्के नहीं · ${credits.length} जमा, ₹${money(credits.reduce((s, r) => s + Number(r.amount), 0))}</small></h1>
+${pages.map((pg, i) => `<table class="${i < pages.length - 1 || evenPage ? 'brk' : ''}">${COLS}${HEAD}<tbody>${pg.map(it => it.html).join('')}</tbody></table>`).join('')}${evenPage ? '<div class="blankpage">&nbsp;</div>' : ''}
+</body></html>`;
+}
+
+// Opens the register in its own window and prints it once the Hindi font has loaded
+export function printRegister(rows: RegisterRow[], mode: 'day' | 'book') {
+  const html = registerHtml(rows, mode).replace('</body>', `<script>
+  window.onload = function () {
+    var go = function () { setTimeout(function () { window.focus(); window.print(); }, 300); };
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(go); else go();
+  };
+</script></body>`);
+  const win = window.open('', '_blank');
+  if (!win) { alert('प्रिंट विंडो नहीं खुली — ब्राउज़र में pop-up की अनुमति दें'); return; }
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+}
