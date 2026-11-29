@@ -209,6 +209,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
+    // Only confirmed UPI IDs (Himanshu's UPI_ID_Pakki.csv): new ones are added, ones already known
+    // stay as they are. No credit, receipt, bill or balance is touched.
+    if (body.action === 'import_links') {
+      const links = (Array.isArray(body.links) ? body.links : [])
+        .map((l: any) => ({ vpa: String(l.vpa || '').trim().toLowerCase(), customer_id: Number(l.customer_id) }))
+        .filter((l: any) => l.vpa && Number.isInteger(l.customer_id) && l.customer_id > 0)
+        .map((l: any) => ({ ...l, note: 'हिमांशु की UPI ID सूची', set_at: new Date().toISOString() }));
+      let added = 0;
+      for (let i = 0; i < links.length; i += 500) {
+        const { data, error } = await db.from('upi_id_links').upsert(links.slice(i, i + 500), { onConflict: 'vpa', ignoreDuplicates: true }).select('vpa');
+        if (error) throw new Error(error.message);
+        added += (data || []).length;
+      }
+      return NextResponse.json({ ok: true, received: links.length, added });
+    }
+
     if (body.action === 'import') {
       // Himanshu's Bank_Milaan_Master.csv, already read into rows by the screen
       const rows: any[] = Array.isArray(body.rows) ? body.rows : [];
