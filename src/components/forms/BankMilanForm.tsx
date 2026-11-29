@@ -121,9 +121,9 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
     } catch (err: any) { setMsg({ text: err.message, error: true }); }
   };
 
-  // Himanshu's Bank_Milaan_Master.csv: his matches so far, once
+  // Himanshu's Bank_Milaan_Master.csv: his matches so far (a newer file updates what came from his file)
   const importMaster = async (file: File) => {
-    if (!confirm('हिमांशु की Bank_Milaan_Master.csv फाइल से उनके अब तक के मिलान वेबसाइट पर लाएँ? (जो जमा पहले से यहाँ हैं, वो नहीं बदलेंगी)')) return;
+    if (!confirm('हिमांशु की Bank_Milaan_Master.csv फाइल से उनके मिलान वेबसाइट पर लाएँ? (उनकी फाइल से आई जमा उनकी नई फाइल जैसी हो जाएँगी; जो जमा वेबसाइट पर बदली गई हैं, वो वैसी ही रहेंगी)')) return;
     setMsg({ text: 'पुरानी फाइल पढ़ी जा रही है...' });
     try {
       const [head, ...lines] = parseCsv((await readFile(file)).replace(/^﻿/, '')).filter(r => r.length > 8);
@@ -152,7 +152,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
       const res = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'import', rows }) });
       const out = await res.json();
       if (!res.ok) throw new Error(out.error);
-      setMsg({ text: `पुरानी फाइल से ${out.rows} जमा और ${out.links} पक्की UPI ID आ गईं।` });
+      setMsg({ text: `हिमांशु की फाइल से ${out.rows} जमा और ${out.links} पक्की UPI ID आ गईं।${out.kept ? ` वेबसाइट पर बदली ${out.kept} जमा वैसी ही रखी गईं।` : ''}` });
       const earliest = rows.reduce((m, r) => (r.credit_date! < m ? r.credit_date! : m), from);
       // A new start date reloads the list by itself
       if (earliest !== from) setFrom(earliest); else load(true);
