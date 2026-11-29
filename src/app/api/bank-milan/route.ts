@@ -4,6 +4,7 @@ import { currentUser, refuseWithout } from '@/lib/auth';
 import { fySuffix } from '@/lib/financialYear';
 import { matchCredit, confirmedVpaMap } from '@/lib/bankMilanMatch';
 import { buildDouble } from '@/lib/bankDouble';
+import { buildCheck } from '@/lib/bankCheck';
 import { balancesFor, latestBill, collectorName, todayIndia } from '@/lib/mobile';
 
 export const dynamic = 'force-dynamic';
@@ -110,6 +111,25 @@ async function doubleReport() {
   return out;
 }
 
+// SQL vs बैंक जाँच (Himanshu's check1119.py): confirmed credits against their customer's receipts from 20-10
+async function checkReport() {
+  const fy = fySuffix();
+  const [{ byId }, credits, receipts, issues, collect] = await Promise.all([
+    customers(),
+    allRows('bank_credits', 'key, credit_date, amount, payer_name, parent_key, status, customer_id, receipt_no, hawker', 'key'),
+    pagedRows(`receipt${fy}`, 'customer_id, mal_recp_amt, less_amt, month, recp_date, remarks', ['id'], true, 15000),
+    db.from(`receiptissue${fy}`).select('*').then(({ data }) => data || []),
+    db.from('collect').select('*').then(({ data }) => data || [])
+  ]);
+  const data = buildCheck({
+    credits: credits as any[], receipts, issues: issues as any[],
+    collectors: new Map((collect as any[]).map(c => [Number(c.Collect_id ?? c.collect_id), String(c.name || '').trim()]))
+  });
+  const names: Record<string, string> = {};
+  for (const list of Object.values(data)) for (const r of list as any[]) if (r.customer_id) names[r.customer_id] = nameOf(byId.get(Number(r.customer_id)));
+  return { ...data, names };
+}
+
 const dayGap = (a: string, b: string) => Math.abs((Date.parse(a) - Date.parse(b)) / 86400000);
 const nameOf = (c: any) => (c ? String(c.name_hindi_unicode || c.name_eng || '').trim() : '');
 
@@ -120,6 +140,7 @@ export async function GET(req: NextRequest) {
   try {
     const p = req.nextUrl.searchParams;
     if (p.get('report') === 'double') return NextResponse.json(await doubleReport());
+    if (p.get('report') === 'check') return NextResponse.json(await checkReport());
     const from = p.get('from') || '2000-01-01', to = p.get('to') || '2999-12-31', show = p.get('show') || 'pending';
     let q = db.from('bank_credits').select('*').gte('credit_date', from).lte('credit_date', to).order('credit_date', { ascending: false }).order('key');
     if (show === 'pending') q = q.eq('status', '');
@@ -235,6 +256,23 @@ export async function POST(req: NextRequest) {
         await db.from('upi_id_links').upsert({ vpa: String(saved.payer_vpa).toLowerCase(), customer_id: saved.customer_id, set_at: new Date().toISOString() }, { onConflict: 'vpa' });
       }
       return NextResponse.json({ ok: true, row: saved });
+    }
+
+    // SQL check "Fill": the one matching receipt's number and hawker, only into credits that are confirmed and
+    // still have no receipt number (a number he typed is never changed)
+    if (body.action === 'fill_receipts') {
+      const items: any[] = Array.isArray(body.items) ? body.items : [];
+      let filled = 0;
+      for (const it of items) {
+        const no = String(it.receipt_no || '').trim();
+        if (!it.key || !/^\d+$/.test(no)) continue;
+        const patch: any = { receipt_no: no, updated_at: new Date().toISOString(), updated_by: `${user} (SQL जाँच)` };
+        if (it.hawker) patch.hawker = String(it.hawker);
+        const { data, error } = await db.from('bank_credits').update(patch).eq('key', String(it.key)).eq('status', 'ok').is('receipt_no', null).select('key');
+        if (error) throw new Error(error.message);
+        filled += (data || []).length;
+      }
+      return NextResponse.json({ ok: true, filled });
     }
 
     // One credit shared by several customers (Paytm, a family paying together): a part with its own amount and

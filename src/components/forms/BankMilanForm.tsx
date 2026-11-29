@@ -8,6 +8,7 @@ import { HAWKER_CODES, parseCsv, parsePhonePeStatement, parsePnbStatement } from
 import { printRegister } from '@/lib/bankRegisterPrint';
 import { nameReceiptHtml, pendingCheckHtml, printHtml } from '@/lib/bankPendingPrint';
 import { doubleHtml } from '@/lib/bankDouble';
+import { checkHtml } from '@/lib/bankCheck';
 import DateInput from '@/components/DateInput';
 import BankMilanCards from '@/components/forms/BankMilanCards';
 
@@ -159,6 +160,27 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
       if (!res.ok) throw new Error(data.error || 'नहीं बना');
       setMsg({ text: `डबल / ज़्यादा जमा: ${data.customers} ग्राहक, ${rupees(data.extra)}` });
       printHtml(doubleHtml(data, isoDay(new Date()), data.last_month));
+    } catch (err: any) { setMsg({ text: err.message, error: true }); }
+  };
+
+  // SQL vs बैंक जाँच: prints the results; where exactly one receipt fits, offers to fill its number and hawker
+  const runCheck = async () => {
+    setMsg({ text: 'रसीदों से मिलाया जा रहा है...' });
+    try {
+      const res = await fetch('/api/bank-milan?report=check', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'नहीं बना');
+      const line = `फ़र्क ${data.diff.length} · दोहरी ${data.duplicate.length} · कई ${data.several.length} · भर सकते ${data.fill.length} · रसीद नहीं ${data.noReceipt.length} · ग्राहक नहीं ${data.noCustomer.length}`;
+      setMsg({ text: `SQL जाँच: ${line}` });
+      printHtml(checkHtml(data, data.names || {}, isoDay(new Date())));
+      if (data.fill.length && confirm(`${data.fill.length} जमा में एक ही रसीद मिली — उनका रसीद नं. और हॉकर भर दें?
+(जिनमें रसीद नं. पहले से भरा है, वो नहीं बदलेंगे)`)) {
+        const r2 = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'fill_receipts', items: data.fill.map((f: any) => ({ key: f.key, ...f.fill })) }) });
+        const out = await r2.json();
+        if (!r2.ok) throw new Error(out.error);
+        setMsg({ text: `SQL जाँच: ${line} — ${out.filled} रसीद नं. भरे गए` });
+        load(true);
+      }
     } catch (err: any) { setMsg({ text: err.message, error: true }); }
   };
 
@@ -324,6 +346,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
           <button onClick={() => printList('naam')} title="जिनका ग्राहक या रसीद नं. बाकी है — पूरा बैंक विवरण, नई तारीख पहले (A4 आड़ा)" className="px-2 py-1 bg-[#7A3B00] text-white font-bold cursor-pointer">📋 नाम / रसीद बाकी</button>
           <button onClick={() => printList('jaanch')} title="जिनका ग्राहक अभी तय नहीं — पुरानी तारीख पहले, लिखने के लिए खाली खाने (A4 आड़ा)" className="px-2 py-1 bg-[#7A3B00] text-white font-bold cursor-pointer">📋 बाकी जाँच</button>
           <button onClick={printDouble} title="जिन ग्राहकों ने बकाया से ₹5 से ज़्यादा जमा किया — डबल (UPI + हॉकर), दो रसीदें, एडवांस, पुराना एडवांस (A4 आड़ा)" className="px-2 py-1 bg-[#8B0000] text-white font-bold cursor-pointer">📋 डबल / ज़्यादा जमा</button>
+          <button onClick={runCheck} title="पक्की जमा को पुराने सॉफ्टवेयर की रसीदों से मिलाएँ: फ़र्क, दोहरी, कई, रसीद नहीं — और जहाँ एक ही रसीद मिले वहाँ रसीद नं. भरें" className="px-2 py-1 bg-[#004D40] text-white font-bold cursor-pointer">🔎 SQL जाँच</button>
           <label title="हिमांशु का पैकेज: Bank_Milaan_Master.csv और edits.jsonl दोनों एक साथ चुनें" className="px-2 py-1 bg-[#E6F4FE] hover:bg-[#C8E8FA] border border-[#006699] text-blue-900 font-bold cursor-pointer whitespace-nowrap">
             हिमांशु पैकेज
             <input type="file" multiple accept=".csv,.jsonl,text/csv" className="hidden" onChange={e => { const fs = Array.from(e.target.files || []); e.target.value = ''; if (fs.length) importPackage(fs); }} />
