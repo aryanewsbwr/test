@@ -3,6 +3,7 @@ import { company, billMessage } from '@/lib/companyInfo';
 import { createPortal } from 'react-dom';
 import { Printer, ZoomIn, ZoomOut, ChevronLeft, ChevronRight, Send, CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
 import { toJpeg, getFontEmbedCSS } from 'html-to-image';
+import { trimFontEmbedCSS } from '@/lib/fontEmbedTrim';
 import { BillRecord, BillPrintMode, BOY_LOGO_B64 } from '@/lib/bill4in1Export';
 import { getReliableHindiName } from '@/lib/transliteration';
 import { billRoundOff, formatRoundOff, roundToFoxProRule } from '@/lib/billingEngine';
@@ -294,6 +295,10 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
         // The web fonts are read and embedded once for the whole run, not again for every bill
         const firstEl = captureRefs.current.get(0);
         if (fontEmbedCSS === undefined && firstEl) { try { fontEmbedCSS = await getFontEmbedCSS(firstEl); } catch { fontEmbedCSS = undefined; } }
+        // Each font file once, and only the alphabets that are on these bills (same look, much lighter picture)
+        let chunkText = '';
+        captureRefs.current.forEach(el => { chunkText += el.textContent || ''; });
+        const chunkFontCSS = fontEmbedCSS ? trimFontEmbedCSS(fontEmbedCSS, chunkText) : undefined;
         for (let j = 0; j < chunkBills.length; j++) {
           const el = captureRefs.current.get(j);
           if (!el) { chunkImages[j] = undefined; continue; }
@@ -303,7 +308,7 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
               quality: 0.92,
               pixelRatio: 2,
               backgroundColor: '#ffffff',
-              ...(fontEmbedCSS ? { fontEmbedCSS } : {})
+              ...(chunkFontCSS ? { fontEmbedCSS: chunkFontCSS } : {})
             });
             // Let the screen breathe between bills so the page does not freeze
             await new Promise(r => setTimeout(r, 0));
