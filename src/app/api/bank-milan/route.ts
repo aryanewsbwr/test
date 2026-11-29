@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { currentUser, refuseWithout } from '@/lib/auth';
 import { fySuffix } from '@/lib/financialYear';
-import { nameFit } from '@/lib/bankMilan';
+import { matchCredit, confirmedVpaMap } from '@/lib/bankMilanMatch';
 import { balancesFor, latestBill, collectorName, todayIndia } from '@/lib/mobile';
 
 export const dynamic = 'force-dynamic';
@@ -79,67 +79,36 @@ export async function GET(req: NextRequest) {
       throw new Error(error.message);
     }
 
-    const [{ byId, byMobile }, { data: links }, receipts] = await Promise.all([customers(), db.from('upi_id_links').select('*'), recentReceipts()]);
-    const linkOf = new Map((links || []).map((l: any) => [String(l.vpa).toLowerCase(), l]));
-
+    // Himanshu's matching rules (lib/bankMilanMatch): mobile, UPI ID seen before, treasury, PhonePe name,
+    // same-amount receipt; "पक्का" only by his strict rule. Decided credits (ok / out) are not re-matched.
+    const [{ byId, byMobile }, links, history, receipts] = await Promise.all([
+      customers(), allRows('upi_id_links', 'vpa, customer_id', 'vpa'),
+      allRows('bank_credits', 'key, credit_date, amount, payer_name, narration, payer_vpa, phonepe_name, status, customer_id, receipt_no, parent_key', 'key'),
+      recentReceipts()
+    ]);
+    const ctx = { byId, byMobile, confirmedVpa: confirmedVpaMap(links as any[], history as any[]), credits: history as any[], receipts };
     const rows = (credits || []).map((c: any) => {
-      const payer = [c.phonepe_name, c.payer_name].filter(Boolean).join(' ');
-      const fits = (id: number) => nameFit(payer, String(byId.get(id)?.name_eng || '')).fit > 0;
-      let sug: { id: number; from: string } | null = null;
-      let alts: number[] = [];
-      const warn: string[] = [];
-      const rejected = Number(c.rejected_id) || null;
-      if (c.status !== 'ok' && c.status !== 'out') {
-        // 1. this UPI ID was confirmed for a customer before
-        const link = c.payer_vpa ? linkOf.get(String(c.payer_vpa).toLowerCase()) : null;
-        if (link) sug = { id: Number(link.customer_id), from: 'पिछली UPI ID' };
-        // 2. the mobile number in the UPI ID
-        if (!sug && c.payer_mobile) {
-          const ids = Array.from(new Set(byMobile.get(c.payer_mobile) || []));
-          if (ids.length === 1) sug = { id: ids[0], from: 'मोबाइल' };
-          else if (ids.length > 1) {
-            const like = ids.filter(fits);
-            if (like.length === 1) sug = { id: like[0], from: 'मोबाइल + नाम' };
-            else { alts = ids.slice(0, 6); warn.push('मोबाइल कई ग्राहकों का है'); }
-          }
-        }
-        // 3. Himanshu's imported suggestion
-        if (!sug && c.customer_id) sug = { id: Number(c.customer_id), from: 'पुरानी फ़ाइल' };
-        // 4. a receipt for the same amount within 3 days
-        const sameAmount = receipts.filter(r => Math.abs(r.amount - Number(c.amount)) < 1 && dayGap(r.day, c.credit_date) <= 3);
-        const byReceipt = Array.from(new Set(sameAmount.map(r => r.customer_id)));
-        if (!sug && byReceipt.length === 1) sug = { id: byReceipt[0], from: 'रसीद (राशि + तारीख)' };
-        // 5. the full name PhonePe shows
-        if (!sug && c.phonepe_name) {
-          let best: number[] = [], bestFit = 0;
-          for (const [id, cust] of Array.from(byId)) {
-            const f = nameFit(c.phonepe_name, String(cust.name_eng || ''));
-            if (f.words >= 2 && f.fit === f.words) {
-              if (f.fit > bestFit) { best = [id]; bestFit = f.fit; } else if (f.fit === bestFit) best.push(id);
-            }
-          }
-          if (best.length === 1) sug = { id: best[0], from: 'PhonePe नाम' };
-          else if (best.length > 1 && !alts.length) alts = best.slice(0, 6);
-        }
-        // ✗ गलत: that customer is not suggested again for this credit
-        if (sug && rejected && sug.id === rejected) { sug = null; warn.push('पिछला सुझाव गलत बताया गया था'); }
-        alts = alts.filter(a => a !== rejected);
-        if (sug && payer && !fits(sug.id)) warn.push('भेजने वाले का नाम अलग — जाँचें');
-        if (sug && !c.receipt_no) {
-          const rec = sameAmount.find(r => r.customer_id === sug!.id);
-          if (rec?.receipt_no) (c as any).receipt_suggest = rec.receipt_no;
-        }
+      const decided = c.status === 'ok' || c.status === 'out';
+      const m = decided ? null : matchCredit(c, ctx);
+      const sug = m?.suggest_id ?? null;
+      let receiptSuggest = '';
+      if (sug && !c.receipt_no) {
+        const rec = receipts.find(r => r.customer_id === sug && Math.abs(r.amount - Number(c.amount)) < 1 && dayGap(r.day, c.credit_date) <= 3);
+        if (rec?.receipt_no) receiptSuggest = rec.receipt_no;
       }
-      const who = c.status === 'ok' ? Number(c.customer_id) : sug?.id;
+      const who = c.status === 'ok' ? Number(c.customer_id) : sug;
       return {
         ...c,
         amount: Number(c.amount),
         customer_name: c.status === 'ok' ? nameOf(byId.get(Number(c.customer_id))) : '',
-        suggest_id: c.status === 'ok' ? null : sug?.id ?? null,
-        suggest_name: sug ? nameOf(byId.get(sug.id)) : '',
-        suggest_from: sug?.from || '',
-        alternatives: alts.map(id => ({ id, name: nameOf(byId.get(id)) })),
-        warning: warn.join(' | '),
+        suggest_id: sug,
+        suggest_name: sug ? nameOf(byId.get(sug)) : '',
+        suggest_from: m?.suggest_from || '',
+        strict: !!m?.strict,
+        evidence: m?.evidence || '',
+        alternatives: (m?.alternatives || []).map(id => ({ id, name: nameOf(byId.get(id)) })),
+        warning: (m?.warnings || []).join(' | '),
+        receipt_suggest: receiptSuggest,
         region_id: who ? byId.get(who)?.region_id ?? null : null
       };
     });

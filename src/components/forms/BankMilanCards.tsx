@@ -96,7 +96,7 @@ export default function BankMilanCards(props: {
     const sug = !done && !out ? r.suggest_id : null;
     const parts = partsOf.get(r.key) || [];
     const rest = Math.round((Number(r.amount) - parts.reduce((t, p) => t + Number(p.amount), 0)) * 100) / 100;
-    const border = out ? 'border-l-slate-400' : done ? 'border-l-emerald-600' : sug ? 'border-l-amber-500' : 'border-l-red-600';
+    const border = out ? 'border-l-slate-400' : done ? 'border-l-emerald-600' : sug && r.strict ? 'border-l-emerald-400' : sug ? 'border-l-amber-500' : 'border-l-red-600';
     const display = r.phonepe_name || r.payer_name || '—';
     const incomplete = !out && (!done || !r.receipt_no);
     return (
@@ -139,6 +139,7 @@ export default function BankMilanCards(props: {
             <>
               <span className="text-amber-900">सुझाव: <b>{nameOf(sug, r.suggest_name)}</b> <span className="font-mono text-slate-500 text-[11px]">#{sug}</span></span>
               {r.suggest_from && <span className="px-1.5 rounded bg-amber-100 text-amber-900 text-[11px] font-bold">{r.suggest_from}</span>}
+              {r.strict && <span title="हिमांशु के नियम से पक्का — फिर भी ✓ दबाकर सेव करें" className="px-1.5 rounded bg-emerald-100 text-emerald-800 text-[11px] font-bold">पक्का</span>}
               <button onClick={() => patch(r.key, { customer_id: sug, status: 'ok' })} className={`${btn} border-emerald-600 text-emerald-700 hover:bg-emerald-50`}>✓ सही है</button>
               <button onClick={() => patch(r.key, { rejected_id: sug, customer_id: null })} className={`${btn} border-red-500 text-red-700 hover:bg-red-50`}>✗ गलत</button>
               <button onClick={() => setPicking(r.key)} className={`${btn} border-blue-500 text-blue-800`}>बदलें</button>
@@ -160,6 +161,7 @@ export default function BankMilanCards(props: {
             <button onClick={() => { if (confirm('यह हिस्सा हटाएँ? इसकी राशि वापस मूल जमा में जाएगी।')) unsplit(r.key); }} className={`${btn} border-red-400 text-red-700`}>हिस्सा हटाएँ</button>
           )}
         </div>
+        {!done && !out && r.evidence && <div className="text-[11.5px] text-slate-600 mt-0.5">{r.evidence}</div>}
         {!done && !out && r.warning && <div className="text-[11.5px] text-red-700 mt-0.5">⚠ {r.warning}</div>}
         {!done && !out && r.alternatives?.length > 0 && (
           <div className="text-[11.5px] text-slate-600 mt-0.5">शायद: {r.alternatives.map((a: any) => (

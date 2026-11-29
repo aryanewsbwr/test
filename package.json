@@ -13,7 +13,8 @@
     "test:ledger": "npx tsx tests/bill_ledger.ts && npx tsx tests/bill_engine.ts && npx tsx tests/later_balance.ts",
     "test:hindi": "npx tsx tests/hindi_names.ts",
     "test:fonts": "npx tsx tests/font_trim.ts",
-    "test:dates": "npx tsx tests/date_input.ts"
+    "test:dates": "npx tsx tests/date_input.ts",
+    "test:bank": "npx tsx tests/bank_match.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.48.1",
