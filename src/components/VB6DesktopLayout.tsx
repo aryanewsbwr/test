@@ -345,7 +345,8 @@ export default function VB6DesktopLayout({ user, onLogout }: VB6DesktopLayoutPro
     setEditingRates(effective);
   }, [selectedPub, rates, ratechanges]);
 
-  // Keyboard Shortcuts (Esc to close, F1 for Rates, Ctrl+C for Customer, Ctrl+D for Discontinue, Ctrl+R for Receipt)
+  // Keyboard Shortcuts (Esc to close, F1 for Rates, Ctrl+Shift+C for Customer, Ctrl+D for Discontinue, Ctrl+Shift+R for Receipt).
+  // Plain Ctrl+C (copy) and Ctrl+R (refresh) are left to the browser.
   useEffect(() => {
     // Esc closes one thing only: the top-most menu, pop-up or window
     const closeOne = () => {
@@ -367,13 +368,13 @@ export default function VB6DesktopLayout({ user, onLogout }: VB6DesktopLayoutPro
         LEGACY_DAYS.forEach(d => { updated[d.id] = sunRate; });
         setEditingRates(updated);
         setStatusMessage(`F1 Triggered: Copied Sunday rate (₹${sunRate}) across all 7 weekdays!`);
-      } else if (e.ctrlKey && (e.key === 'c' || e.key === 'C')) {
+      } else if (e.ctrlKey && e.shiftKey && (e.key === 'c' || e.key === 'C')) {
         e.preventDefault();
         setActiveWindow('customers');
-      } else if (e.ctrlKey && (e.key === 'd' || e.key === 'D')) {
+      } else if (e.ctrlKey && !e.shiftKey && (e.key === 'd' || e.key === 'D')) {
         e.preventDefault();
         setActiveWindow('discontinue');
-      } else if (e.ctrlKey && (e.key === 'r' || e.key === 'R')) {
+      } else if (e.ctrlKey && e.shiftKey && (e.key === 'r' || e.key === 'R')) {
         e.preventDefault();
         setActiveWindow('receipts');
       }
@@ -424,7 +425,7 @@ export default function VB6DesktopLayout({ user, onLogout }: VB6DesktopLayoutPro
               </button>
               <button onClick={() => { setActiveWindow('customers'); setActiveMenu(null); }} className="px-3 py-1 hover:bg-[#0A246A] hover:text-white text-left whitespace-nowrap cursor-pointer flex justify-between items-center">
                 <span>Customer</span>
-                <span className="text-slate-600 font-mono text-[11px] ml-6">Ctrl+C</span>
+                <span className="text-slate-600 font-mono text-[11px] ml-6">Ctrl+Shift+C</span>
               </button>
               <button onClick={() => { setActiveWindow('numbers'); setActiveMenu(null); }} className="px-3 py-1 hover:bg-[#0A246A] hover:text-white text-left whitespace-nowrap cursor-pointer">
                 Numbers
@@ -489,7 +490,7 @@ export default function VB6DesktopLayout({ user, onLogout }: VB6DesktopLayoutPro
               </button>
               <button onClick={() => { setActiveWindow('receipts'); setActiveMenu(null); }} className="px-3 py-1 hover:bg-[#0A246A] hover:text-white text-left whitespace-nowrap cursor-pointer flex justify-between items-center">
                 <span>Payment Receipt</span>
-                <span className="text-slate-600 font-mono text-[11px] ml-6">Ctrl+R</span>
+                <span className="text-slate-600 font-mono text-[11px] ml-6">Ctrl+Shift+R</span>
               </button>
             </div>
           )}
