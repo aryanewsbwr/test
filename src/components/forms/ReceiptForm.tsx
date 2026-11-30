@@ -680,7 +680,10 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
             mal_recp_dt: r.mal_recp_dt ?? parsedRemarks?.mal_recp_dt ?? '-',
             balance: r.balance ?? parsedRemarks?.balance ?? 0,
             cash_chq: r.cash_chq ?? parsedRemarks?.cash_chq ?? 'Cash',
-            r_amt: r.mal_recp_amt ?? r.r_amt ?? 0
+            r_amt: r.mal_recp_amt ?? r.r_amt ?? 0,
+            // The old software's RAmt (Rev.Amt) and Balance as saved on the receipt, shown as they are
+            saved_ramt: parsedRemarks?.r_amt ?? null,
+            saved_balance: parsedRemarks?.balance ?? null
           };
         });
 
@@ -1028,8 +1031,11 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
     const bAmt = Number(target.bill_amt ?? target.Bill_amt ?? 0);
     const mRecpAmt = Number(target.mal_recp_amt ?? target.r_amt ?? target.R_amt ?? 0);
     const lAmt = Number(target.less_amt ?? target.Less_amt ?? 0);
-    const rev = mRecpAmt + lAmt;
-    const bal = rev - bAmt;
+    // Rev.Amt and Bal. as saved on the receipt (worked out only when nothing was saved)
+    const savedRev = target.saved_ramt ?? null;
+    const savedBal = target.saved_balance ?? null;
+    const rev = savedRev !== null && savedRev !== '' && !isNaN(Number(savedRev)) ? Number(savedRev) : mRecpAmt + lAmt;
+    const bal = savedBal !== null && savedBal !== '' && !isNaN(Number(savedBal)) ? Number(savedBal) : rev - bAmt;
 
     setUpdateRepId(repId);
     setUpdateBillNo(target.bill_no || target.bill_id || target.Bill_id || '');
@@ -1094,9 +1100,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
     const mAmt = Number(val) || 0;
     const lAmt = Number(updateLessAmt) || 0;
     const bAmt = Number(updateBillAmt) || 0;
-    const rev = mAmt + lAmt;
-    setUpdateRevAmt(rev);
-    setUpdateBal(rev - bAmt);
+    void lAmt; void bAmt;
     setUpdateCredit(mAmt);
   };
 
@@ -1105,9 +1109,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
     const mAmt = Number(updateMalRecpAmt) || 0;
     const lAmt = Number(val) || 0;
     const bAmt = Number(updateBillAmt) || 0;
-    const rev = mAmt + lAmt;
-    setUpdateRevAmt(rev);
-    setUpdateBal(rev - bAmt);
+    void mAmt; void lAmt; void bAmt;
   };
 
   const handleUpdateBillAmtChange = (val: string) => {
@@ -1115,8 +1117,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
     const mAmt = Number(updateMalRecpAmt) || 0;
     const lAmt = Number(updateLessAmt) || 0;
     const bAmt = Number(val) || 0;
-    const rev = mAmt + lAmt;
-    setUpdateBal(rev - bAmt);
+    void mAmt; void lAmt;
     setUpdateDebit(bAmt);
     setUpdateTotalAmt(bAmt);
   };
@@ -1133,9 +1134,10 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       // Details saved earlier that this screen does not show (the old software's RAmt, the agent) stay
       const before = customerReceipts.find(r => String(r.recp_no || r.receipt_no) === String(updateRecpNo));
       const kept = savedDetails(before?.remarks);
-      if (before && Number(before.mal_recp_amt) !== numRev) delete kept.r_amt;
       const metadata = {
         ...kept,
+        // Rev.Amt as shown (typed or as it was saved) is the old software's RAmt
+        r_amt: updateRevAmt === '' || isNaN(Number(updateRevAmt)) ? numRev + numLess : Number(updateRevAmt),
         bill_no: updateBillNo ? parseInt(String(updateBillNo), 10) : null,
         manual_rep_no: updateMalRecpNo || null,
         mal_recp_dt: updateMalRecpDt || updateRecpDate,
@@ -1183,6 +1185,8 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
             less_amt: numLess,
             mal_recp_amt: numRev,
             r_amt: numRev,
+            saved_ramt: updateRevAmt === '' || isNaN(Number(updateRevAmt)) ? numRev + numLess : Number(updateRevAmt),
+            saved_balance: numBal,
             balance: numBal,
             manual_rep_no: updateMalRecpNo,
             mal_rep_no: updateMalRecpNo,
@@ -2274,7 +2278,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
               <input 
                 type="text" 
                 value={updateRevAmt}
-                readOnly
+                onChange={e => setUpdateRevAmt(e.target.value.replace(/[^\d.-]/g, ''))}
                 className="col-span-1 px-1 py-0.5 bg-white border border-t-[#808080] border-l-[#808080] border-r-white border-b-white font-mono font-bold text-center text-blue-900 text-xs"
               />
 
@@ -2282,7 +2286,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
               <input 
                 type="text" 
                 value={updateBal}
-                readOnly
+                onChange={e => setUpdateBal(e.target.value.replace(/[^\d.-]/g, ''))}
                 className="col-span-1 px-1 py-0.5 bg-white border border-t-[#808080] border-l-[#808080] border-r-white border-b-white font-mono font-bold text-center text-red-700 text-xs"
               />
             </div>
