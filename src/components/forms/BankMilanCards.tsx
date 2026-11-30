@@ -161,7 +161,11 @@ export default function BankMilanCards(props: {
           ) : paytm ? (
             <>
               <span className="px-1.5 rounded bg-indigo-100 text-indigo-900 font-bold">Paytm जमा — कई ग्राहक</span>
-              <span className={rest > 0 ? 'font-bold text-red-700' : 'font-bold text-emerald-700'}>{rest > 0 ? `बिना ग्राहक: ₹${rest}` : 'पूरी राशि बँट गई'}</span>
+              {(() => {
+                // Not yet given to anyone: the credit's own rest plus parts that have no customer
+                const open = Math.round((rest + parts.filter(p => !p.customer_id).reduce((t, p) => t + Number(p.amount), 0)) * 100) / 100;
+                return <span className={open > 0 ? 'font-bold text-red-700' : 'font-bold text-emerald-700'}>{open > 0 ? `बिना ग्राहक: ₹${open}` : 'पूरी राशि बँट गई'}</span>;
+              })()}
               {rest > 0 && <button onClick={() => setSplitting({ key: r.key, amount: '', cid: null })} className={`${btn} border-indigo-600 text-white bg-indigo-600`}>+ ग्राहक और राशि</button>}
             </>
           ) : sug ? (
