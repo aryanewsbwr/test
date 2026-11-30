@@ -123,7 +123,8 @@ export function registerHtml(rows: RegisterRow[], mode: 'day' | 'book', order: S
     for (const r of list) items.push({ h: rowH, html: dataRow(r, rowH) });
     if (mode === 'book' && i === 0) fillAt = items.length;      // book: blanks right after the latest day
   });
-  if (mode === 'day') fillAt = items.length;                     // day sheet: blanks at the end
+  // Day sheet: blanks at the end; newest-first order puts them at the top, to write newer credits above
+  if (mode === 'day') fillAt = order === 'new' ? 0 : items.length;
   const { left } = paginate(items);
   const blanks = Math.max(0, Math.floor((left + 0.001) / rowH));
   items.splice(fillAt, 0, ...Array.from({ length: blanks }, () => blank(rowH)));
