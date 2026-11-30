@@ -79,7 +79,13 @@ export async function checkForReceipts(keys: string[], force: string[]): Promise
     if (!cu) return { ...row, reason: `ग्राहक #${cid} नहीं मिला` };
     if (loggedKeys.has(key)) return { ...row, reason: 'इस जमा की रसीद वेबसाइट पहले बना चुकी है' };
     const utr = utrOf(key);
-    const named = (utrRecs || []).find((r: any) => String(r.remarks || '').includes(utr));
+    // Another part of the same split credit (one UTR, several customers) does not block this part
+    const named = (utrRecs || []).find((r: any) => {
+      if (!String(r.remarks || '').includes(utr)) return false;
+      let x: any = {}; try { x = JSON.parse(r.remarks || '{}'); } catch { /* */ }
+      const other = String(x.bank_key || '');
+      return !(other && other !== key && other !== utr && other.startsWith(`${utr}-`));
+    });
     if (named) return { ...row, reason: `इस UTR की रसीद पहले से है (ग्राहक #${named.customer_id})` };
 
     // The bill: the oldest unpaid month, else the latest (receipts paid first against the oldest bills)

@@ -211,6 +211,8 @@ export async function GET(req: NextRequest) {
       recentReceipts()
     ]);
     const ctx = { byId, byMobile, confirmedVpa: confirmedVpaMap(links as any[], history as any[]), credits: history as any[], receipts };
+    const { data: regionRows } = await db.from('region').select('region_id, name');
+    const regionNameOf = new Map((regionRows || []).map((g: any) => [Number(g.region_id), String(g.name || '').trim()]));
     const rows = (credits || []).map((c: any) => {
       const decided = c.status === 'ok' || c.status === 'out';
       const m = decided ? null : matchCredit(c, ctx);
@@ -233,7 +235,8 @@ export async function GET(req: NextRequest) {
         alternatives: (m?.alternatives || []).map(id => ({ id, name: nameOf(byId.get(id)) })),
         warning: (m?.warnings || []).join(' | '),
         receipt_suggest: receiptSuggest,
-        region_id: who ? byId.get(who)?.region_id ?? null : null
+        region_id: who ? byId.get(who)?.region_id ?? null : null,
+        region_name: who ? regionNameOf.get(Number(byId.get(who)?.region_id)) || '' : ''
       };
     });
 

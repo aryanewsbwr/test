@@ -109,6 +109,8 @@ export default function BankMilanCards(props: {
     const border = out ? 'border-l-slate-400' : done ? 'border-l-emerald-600' : sug && r.strict ? 'border-l-emerald-400' : sug ? 'border-l-amber-500' : 'border-l-red-600';
     const display = r.phonepe_name || r.payer_name || '—';
     const incomplete = !out && (!done || !r.receipt_no);
+    // A Paytm credit carries several customers: each gets only his own amount (a part), never the whole credit
+    const paytm = !isPart && !done && !out && /PAYTM/i.test(`${r.payer_name || ''} ${r.narration || ''}`);
     return (
       <div key={r.key} className={`bg-white border border-slate-200 border-l-4 ${border} rounded-md shadow-sm ${isPart ? 'ml-6 mt-1' : 'mb-2'} px-3 py-2`}>
         <div className="flex items-start justify-between gap-3">
@@ -146,6 +148,12 @@ export default function BankMilanCards(props: {
               <button onClick={() => setPicking(r.key)} className={`${btn} border-blue-500 text-blue-800`}>बदलें</button>
               <button onClick={() => patch(r.key, { status: '' })} className={`${btn} border-slate-400 text-slate-600`}>↺</button>
             </>
+          ) : paytm ? (
+            <>
+              <span className="px-1.5 rounded bg-indigo-100 text-indigo-900 font-bold">Paytm जमा — कई ग्राहक</span>
+              <span className={rest > 0 ? 'font-bold text-red-700' : 'font-bold text-emerald-700'}>{rest > 0 ? `बिना ग्राहक: ₹${rest}` : 'पूरी राशि बँट गई'}</span>
+              {rest > 0 && <button onClick={() => setSplitting({ key: r.key, amount: '', cid: null })} className={`${btn} border-indigo-600 text-white bg-indigo-600`}>+ ग्राहक और राशि</button>}
+            </>
           ) : sug ? (
             <>
               <span className="text-amber-900">सुझाव: <b>{nameOf(sug, r.suggest_name)}</b> <span className="font-mono text-slate-500 text-[11px]">#{sug}</span></span>
@@ -166,7 +174,7 @@ export default function BankMilanCards(props: {
             <button onClick={() => { const note = prompt('यह जमा किसकी है? (जैसे BR, Cash Sale, Adv, Raddi, Pamphlet)'); if (note !== null) patch(r.key, { status: 'out', customer_id: null, note: note.trim() || null }); }}
               className={`${btn} border-slate-500 text-slate-700`}>डेटाबेस में नहीं</button>
           )}
-          {!isPart && !out && (
+          {!isPart && !out && !paytm && (
             <button onClick={() => setSplitting({ key: r.key, amount: '', cid: null })} className={`${btn} border-indigo-500 text-indigo-800`}>+ दूसरा खाता</button>
           )}
           {isPart && (
@@ -187,7 +195,7 @@ export default function BankMilanCards(props: {
         {splitting?.key === r.key && (
           <div className="mt-1 p-2 bg-indigo-50 border border-indigo-200 rounded">
             <div className="flex items-center gap-2 text-[12px]">
-              <b>दूसरे ग्राहक का हिस्सा ₹</b>
+              <b>ग्राहक का हिस्सा ₹</b>
               <input autoFocus value={splitting!.amount} onChange={e => setSplitting({ ...splitting!, amount: e.target.value.replace(/[^\d.]/g, '') })}
                 className="w-20 px-1 py-0.5 border border-indigo-400 rounded text-right font-bold" />
               <span className="text-slate-600">(बाकी {rupees(rest)})</span>

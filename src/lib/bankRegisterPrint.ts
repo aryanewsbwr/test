@@ -10,6 +10,8 @@ export type RegisterRow = {
   suggest_id?: number | null; suggest_name?: string | null; note?: string | null; receipt_no?: string | null; hawker?: string | null;
   strict?: boolean;  // the suggestion passes Himanshu's strict rule: counts as पक्का in every print
   narration?: string | null;
+  region_id?: number | null;
+  region_name?: string | null;
   blank?: boolean;   // an empty line to write in by hand (under a Paytm credit)
 };
 
@@ -42,8 +44,10 @@ function utrOf(r: RegisterRow) {
 
 function nameCell(r: RegisterRow) {
   if (r.status === 'out') return `<span class="grey">डेटाबेस से बाहर${r.note ? ' — ' + esc(r.note) : ''}</span>`;
-  if (isConfirmed(r) && confirmedId(r)) return `<span class="hn">${esc(confirmedName(r))}</span> <span class="id">#${confirmedId(r)}</span>`;
-  if (r.suggest_id) return `<span class="sug">? ${esc(r.suggest_name || '')} #${r.suggest_id}</span>`;
+  // The customer's region in light grey after the name (no column of its own)
+  const rg = r.region_id ? ` <span class="rg">· ${r.region_id}${r.region_name ? ' ' + esc(r.region_name) : ''}</span>` : '';
+  if (isConfirmed(r) && confirmedId(r)) return `<span class="hn">${esc(confirmedName(r))}</span> <span class="id">#${confirmedId(r)}</span>${rg}`;
+  if (r.suggest_id) return `<span class="sug">? ${esc(r.suggest_name || '')} #${r.suggest_id}${r.region_id ? ` · ${r.region_id}${r.region_name ? ' ' + esc(r.region_name) : ''}` : ''}</span>`;
   if (r.phonepe_name) return `<span class="sug">PhonePe: ${esc(r.phonepe_name)}</span>`;
   return '';
 }
@@ -155,6 +159,7 @@ export function registerHtml(rows: RegisterRow[], mode: 'day' | 'book', order: S
   td.rec { font-weight: 700; font-size: 10pt; }
   .hn { font-size: 9.5pt; }
   .id { color: #777; font-size: 8pt; }
+  .rg { color: #9a9a9a; font-size: 7.5pt; }
   .sug { font-size: 6.2pt; color: #aaa; font-style: italic; }
   .grey { color: #888; font-size: 7.5pt; }
   table.brk { break-after: page; }
