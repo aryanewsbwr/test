@@ -5,7 +5,7 @@ import { readPackage, packageTotals } from '@/lib/bankMilanPackage';
 import { useWindowActive } from '@/components/MdiWindow';
 import { allCustomers, CachedCustomer, searchCustomers } from '@/lib/customerCache';
 import { HAWKER_CODES, parseCsv, parsePhonePeStatement, parsePnbStatement } from '@/lib/bankMilan';
-import { printRegister } from '@/lib/bankRegisterPrint';
+import { printRegister, SHEET_ORDERS, type SheetOrder } from '@/lib/bankRegisterPrint';
 import { nameReceiptHtml, pendingCheckHtml, printHtml, openHtml } from '@/lib/bankPendingPrint';
 import { regionsHtml } from '@/lib/bankRegions';
 import { doubleHtml } from '@/lib/bankDouble';
@@ -45,6 +45,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
   const [filter, setFilter] = useState('');
   useEffect(() => { const t = setTimeout(() => setFilter(typed), 250); return () => clearTimeout(t); }, [typed]);
   const [day, setDay] = useState('');
+  const [sheetOrder, setSheetOrder] = useState<SheetOrder>('old');
   const [agents, setAgents] = useState<{ collect_id: number; name: string }[]>([]);
   const [all, setAll] = useState<CachedCustomer[] | null>(null);
   // the row whose customer box is open, and what is typed there
@@ -140,7 +141,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
       if (!res.ok) throw new Error(data.error || 'लोड नहीं हुआ');
       if (!(data.rows || []).length) throw new Error('इन तारीखों में कोई जमा नहीं');
       setMsg(null);
-      printRegister(data.rows, mode);
+      printRegister(data.rows, mode, mode === 'day' ? sheetOrder : 'old');
     } catch (err: any) { setMsg({ text: err.message, error: true }); }
   };
 
@@ -376,6 +377,9 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
               <option value="app">App (वेबसाइट)</option>
             </select>
           </label>
+          <select value={sheetOrder} onChange={e => setSheetOrder(e.target.value as SheetOrder)} title="दिन की शीट किस क्रम में छपे" className="px-1 py-1 border border-[#0A246A] bg-white font-bold text-[#0A246A]">
+            {SHEET_ORDERS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+          </select>
           <button onClick={() => printBook('day')} title="चुनी तारीख (या ऊपर की तारीखों) की सभी जमा — 1 A4 पेज, पुरानी पहले, नीचे खाली लाइनें" className="px-2 py-1 bg-[#0A246A] text-white font-bold cursor-pointer">🖨 दिन की शीट</button>
           <button onClick={() => printBook('book')} title="27-10 से आज तक की सब जमा — नई पहले, पेज जोड़ी में (दोनों तरफ़ छपाई)" className="px-2 py-1 bg-[#1F4E78] text-white font-bold cursor-pointer">📒 पूरा रजिस्टर</button>
           <button onClick={() => printList('naam')} title="जिनका ग्राहक या रसीद नं. बाकी है — पूरा बैंक विवरण, नई तारीख पहले (A4 आड़ा)" className="px-2 py-1 bg-[#7A3B00] text-white font-bold cursor-pointer">📋 नाम / रसीद बाकी</button>

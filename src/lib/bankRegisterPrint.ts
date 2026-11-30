@@ -9,7 +9,18 @@ export type RegisterRow = {
   status?: string | null; customer_id?: number | null; customer_name?: string | null;
   suggest_id?: number | null; suggest_name?: string | null; note?: string | null; receipt_no?: string | null; hawker?: string | null;
   strict?: boolean;  // the suggestion passes Himanshu's strict rule: counts as पक्का in every print
+  narration?: string | null;
+  blank?: boolean;   // an empty line to write in by hand (under a Paytm credit)
 };
+
+// Order of the day sheet, chosen before printing
+export type SheetOrder = 'old' | 'new' | 'amount' | 'name';
+export const SHEET_ORDERS: [SheetOrder, string][] = [
+  ['old', 'पुरानी तारीख पहले (बैंक क्रम)'], ['new', 'नई तारीख पहले'], ['amount', 'हर तारीख में राशि बड़ी पहले'], ['name', 'हर तारीख में नाम क्रम से']
+];
+// A Paytm credit carries several customers and the bank does not say who: 5 lines are left under it to write in
+const PAYTM_LINES = 5;
+const isPaytm = (r: RegisterRow) => !r.parent_key && /PAYTM/i.test(`${r.payer_name || ''} ${r.narration || ''}`);
 
 // Spec, derived status: confirmed if he chose it, or the matcher's strict rule passes
 export const isConfirmed = (r: RegisterRow) => r.status === 'ok' || (r.status !== 'out' && !!r.strict && !!r.suggest_id);
@@ -40,6 +51,7 @@ function nameCell(r: RegisterRow) {
 const incomplete = (r: RegisterRow) => r.status !== 'out' && (!isConfirmed(r) || !r.receipt_no);
 
 function dataRow(r: RegisterRow, h: number) {
+  if (r.blank) return `<tr class="paytm" style="height:${h}mm"><td></td><td></td><td>↳</td><td></td><td></td><td></td><td></td><td></td></tr>`;
   const part = !!r.parent_key;
   return `<tr class="${incomplete(r) ? 'todo' : ''}" style="height:${h}mm">
 <td>${dm(r.credit_date)}</td><td>${part ? '' : esc(utrOf(r))}</td>
@@ -50,15 +62,24 @@ function dataRow(r: RegisterRow, h: number) {
 const bandRow = (iso: string) => `<tr class="band" style="height:${BAND}mm"><td colspan="8">${dmy(iso)}</td></tr>`;
 
 // Credits grouped by day; a split part follows its own credit
-function byDay(rows: RegisterRow[], newestFirst: boolean) {
+function byDay(rows: RegisterRow[], newestFirst: boolean, order: SheetOrder = 'old', paytmLines = false) {
   const parts = new Map<string, RegisterRow[]>();
   for (const r of rows) if (r.parent_key) parts.set(r.parent_key, [...(parts.get(r.parent_key) || []), r]);
   const top = rows.filter(r => !r.parent_key || !rows.some(x => x.key === r.parent_key));
   // Within a day, the bank statement's own order: Txn No letter (S, T, U...), then the number, largest first
   const txn = (r: RegisterRow) => { const m = /^([A-Z]*)(\d+)/.exec(String(r.txn_no || '')); return m ? [m[1], Number(m[2])] as const : ['~', 0] as const; };
   top.sort((a, b) => a.credit_date.localeCompare(b.credit_date) || txn(a)[0].localeCompare(txn(b)[0]) || txn(b)[1] - txn(a)[1] || String(a.key).localeCompare(String(b.key)));
+  // Within a day: bank order, or the biggest amount first, or by name
+  const nameOf = (r: RegisterRow) => String((r.status === 'ok' ? r.customer_name : r.suggest_name) || r.phonepe_name || r.payer_name || '').trim();
+  if (order === 'amount') top.sort((a, b) => a.credit_date.localeCompare(b.credit_date) || Number(b.amount) - Number(a.amount));
+  else if (order === 'name') top.sort((a, b) => a.credit_date.localeCompare(b.credit_date) || nameOf(a).localeCompare(nameOf(b), 'hi'));
   const days = new Map<string, RegisterRow[]>();
-  for (const r of top) days.set(r.credit_date, [...(days.get(r.credit_date) || []), r, ...(parts.get(r.key) || []).sort((a, b) => a.key.localeCompare(b.key))]);
+  for (const r of top) {
+    const mine = (parts.get(r.key) || []).sort((a, b) => a.key.localeCompare(b.key));
+    const blanks = paytmLines && isPaytm(r) ? Math.max(0, PAYTM_LINES - mine.length) : 0;
+    const filler: RegisterRow[] = Array.from({ length: blanks }, (_, i) => ({ key: `${r.key}~${i}`, credit_date: r.credit_date, amount: 0, parent_key: r.key, blank: true }));
+    days.set(r.credit_date, [...(days.get(r.credit_date) || []), r, ...mine, ...filler]);
+  }
   const list = Array.from(days);
   return newestFirst ? list.reverse() : list;
 }
@@ -66,11 +87,11 @@ function byDay(rows: RegisterRow[], newestFirst: boolean) {
 const COLS = '<colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><col class="c5"><col class="c6"><col class="c7"><col class="c8"></colgroup>';
 const HEAD = '<thead><tr><th>तारीख</th><th>UTR</th><th>भेजने वाला</th><th>मोबाइल</th><th>राशि ₹</th><th>ग्राहक का नाम</th><th>रसीद नं.</th><th>हॉकर</th></tr></thead>';
 
-export function registerHtml(rows: RegisterRow[], mode: 'day' | 'book'): string {
-  const days = byDay(rows, mode === 'book');
+export function registerHtml(rows: RegisterRow[], mode: 'day' | 'book', order: SheetOrder = 'old'): string {
+  const days = byDay(rows, mode === 'book' || (mode === 'day' && order === 'new'), mode === 'day' ? order : 'old', mode === 'day');
   const credits = rows.filter(r => !r.parent_key);
-  const first = days.length ? (mode === 'book' ? days[days.length - 1][0] : days[0][0]) : '';
-  const last = days.length ? (mode === 'book' ? days[0][0] : days[days.length - 1][0]) : '';
+  const sortedDays = days.map(([d]) => d).sort();
+  const first = sortedDays[0] || '', last = sortedDays[sortedDays.length - 1] || '';
   const lineCount = days.reduce((n, [, list]) => n + list.length, 0);
 
   // Pages are made here, not by the browser: each page is its own table with the header, rows have fixed
@@ -148,8 +169,8 @@ ${pages.map((pg, i) => `<table class="${i < pages.length - 1 || evenPage ? 'brk'
 }
 
 // Opens the register in its own window and prints it once the Hindi font has loaded
-export function printRegister(rows: RegisterRow[], mode: 'day' | 'book') {
-  const html = registerHtml(rows, mode).replace('</body>', `<script>
+export function printRegister(rows: RegisterRow[], mode: 'day' | 'book', order: SheetOrder = 'old') {
+  const html = registerHtml(rows, mode, order).replace('</body>', `<script>
   window.onload = function () {
     var go = function () { setTimeout(function () { window.focus(); window.print(); }, 300); };
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(go); else go();
