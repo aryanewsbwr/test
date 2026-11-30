@@ -289,7 +289,7 @@ export function renderSingleThermalBillHtml(b: BillRecord, printMode: BillPrintM
 
       <!-- Boxed TOTAL / कुल देय Banner -->
       <div class="total-banner-box">
-        <div class="total-label-left">${netPayable < 0 ? 'ADVANCE / अग्रिम जमा' : 'TOTAL / कुल देय'}</div>
+        <div class="total-label-left">${netPayable < 0 ? 'ADVANCE / अग्रिम&nbsp;जमा' : 'TOTAL / कुल&nbsp;देय'}</div>
         <div class="total-amount-right">${netPayable < 0 ? `-₹ ${formatMoney(Math.abs(netPayable))}` : `₹ ${formatMoney(netPayable)}`}</div>
       </div>
 
@@ -693,15 +693,17 @@ export const THERMAL_58MM_CSS = `
       align-items: center;
       margin-bottom: 10px;
       background: #ffffff;
-      white-space: nowrap;
+      gap: 6px;
     }
 
+    /* On narrow 58mm paper the label may take two lines; the amount always stays whole and never touches it */
     .total-label-left {
       font-size: 12px;
       font-weight: 900;
       color: #000;
       letter-spacing: 0.3px;
-      white-space: nowrap;
+      min-width: 0;
+      line-height: 1.2;
     }
 
     .total-amount-right {
@@ -709,6 +711,7 @@ export const THERMAL_58MM_CSS = `
       font-weight: 900;
       color: #000;
       white-space: nowrap;
+      flex-shrink: 0;
     }
 
     /* QR Payment Section */
