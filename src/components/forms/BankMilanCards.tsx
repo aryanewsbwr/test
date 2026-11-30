@@ -200,11 +200,13 @@ export default function BankMilanCards(props: {
                 className="w-20 px-1 py-0.5 border border-indigo-400 rounded text-right font-bold" />
               <span className="text-slate-600">(बाकी {rupees(rest)})</span>
               {splitting!.cid && <span className="font-bold text-emerald-800">{splitting!.cid.name_hindi || splitting!.cid.name_eng} #{splitting!.cid.customer_id}</span>}
-              <button disabled={!(Number(splitting!.amount) > 0)} onClick={async () => { if (await split(r.key, Number(splitting!.amount), splitting!.cid?.customer_id ?? null)) setSplitting(null); }}
+              <button disabled={!(Number(splitting!.amount) > 0) || !splitting!.cid} title={!splitting!.cid ? 'पहले नीचे से ग्राहक चुनें' : ''} onClick={async () => { if (await split(r.key, Number(splitting!.amount), splitting!.cid?.customer_id ?? null)) setSplitting(null); }}
                 className={`${btn} border-emerald-600 text-white bg-emerald-600 disabled:opacity-40`}>जोड़ें</button>
               <button onClick={() => setSplitting(null)} className={`${btn} border-slate-400 text-slate-600`}>रद्द</button>
             </div>
+            {!splitting!.cid && <div className="mt-1 text-[12px] font-bold text-indigo-900">ग्राहक चुनें (ज़रूरी) — नं., नाम या मोबाइल लिखें:</div>}
             {!splitting!.cid && <CustomerPicker all={all} onCancel={() => setSplitting(null)} onPick={c => setSplitting(s => (s ? { ...s, cid: c } : s))} />}
+            {splitting!.cid && <button onClick={() => setSplitting(s => (s ? { ...s, cid: null } : s))} className="mt-1 text-[12px] underline text-blue-800 cursor-pointer">ग्राहक बदलें</button>}
           </div>
         )}
 
