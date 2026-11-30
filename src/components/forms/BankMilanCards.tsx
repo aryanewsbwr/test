@@ -82,6 +82,13 @@ export default function BankMilanCards(props: {
     return c ? (c.name_hindi || c.name_eng) : (fallback || '');
   };
 
+  // The customer's region, shown right after the name and #id
+  const regionChip = (r: any, id: any) => {
+    const name = id && regionName ? regionName(Number(id)) : '';
+    if (!r.region_id && !name) return null;
+    return <span className="px-1.5 rounded bg-sky-100 text-sky-900 font-bold text-[11.5px] whitespace-nowrap">Region {r.region_id || ''} {name}</span>;
+  };
+
   // Parts go under their credit; a part whose credit is not in the list shows on its own
   const keys = new Set(rows.map(r => r.key));
   const partsOf = new Map<string, any[]>();
@@ -116,11 +123,6 @@ export default function BankMilanCards(props: {
               {r.payer_mobile && <span>📱 {r.payer_mobile}</span>}
               {r.payer_vpa && <span className="font-mono">{r.payer_vpa}</span>}
               <span>UTR {String(r.key).replace(/-\d+$/, '').slice(-6)}</span>
-              {(() => {
-                const who = Number(r.status === 'ok' ? r.customer_id : r.suggest_id);
-                const name = who && regionName ? regionName(who) : '';
-                return r.region_id || name ? <span className="px-1.5 rounded bg-sky-100 text-sky-900 font-bold">Region {r.region_id || ''} {name}</span> : null;
-              })()}
             </div>
           </div>
           <div className="text-right shrink-0">
@@ -139,6 +141,7 @@ export default function BankMilanCards(props: {
           ) : done ? (
             <>
               <span className="font-bold text-emerald-800">{nameOf(r.customer_id, r.customer_name)} <span className="font-mono text-slate-500 text-[11px]">#{r.customer_id}</span></span>
+              {regionChip(r, r.customer_id)}
               <span className={`${btn} border-emerald-600 text-emerald-700 bg-emerald-50 cursor-default`}>✓ पक्का</span>
               <button onClick={() => setPicking(r.key)} className={`${btn} border-blue-500 text-blue-800`}>बदलें</button>
               <button onClick={() => patch(r.key, { status: '' })} className={`${btn} border-slate-400 text-slate-600`}>↺</button>
@@ -146,6 +149,7 @@ export default function BankMilanCards(props: {
           ) : sug ? (
             <>
               <span className="text-amber-900">सुझाव: <b>{nameOf(sug, r.suggest_name)}</b> <span className="font-mono text-slate-500 text-[11px]">#{sug}</span></span>
+              {regionChip(r, sug)}
               {r.suggest_from && <span className="px-1.5 rounded bg-amber-100 text-amber-900 text-[11px] font-bold">{r.suggest_from}</span>}
               {r.strict && <span title="हिमांशु के नियम से पक्का — फिर भी ✓ दबाकर सेव करें" className="px-1.5 rounded bg-emerald-100 text-emerald-800 text-[11px] font-bold">पक्का</span>}
               <button onClick={() => patch(r.key, { customer_id: sug, status: 'ok' })} className={`${btn} border-emerald-600 text-emerald-700 hover:bg-emerald-50`}>✓ सही है</button>
