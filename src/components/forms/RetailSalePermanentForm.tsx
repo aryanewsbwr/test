@@ -47,7 +47,8 @@ const normalizeAndSortPubs = (list: any[]) => {
   }).filter((p: any) => {
     const pid = Number(p.publica_id);
     const name = String(p.public_name || '');
-    return pid > 0 && !isNaN(pid) && name.length > 0 && !name.toLowerCase().includes('nan');
+    // Only a broken "NaN" name is left out (not real papers like Financial or Manan)
+    return pid > 0 && !isNaN(pid) && name.length > 0 && !/^(nan|undefined|null)$/i.test(name);
   });
 
   cleaned.sort((a: any, b: any) => a.public_name.localeCompare(b.public_name, undefined, { sensitivity: 'base' }));
@@ -838,7 +839,7 @@ export default function RetailSalePermanentForm({
                       >
                         {pubList.map(p => (
                           <option key={p.publica_id} value={p.publica_id}>
-                            {p.public_name} {p.pub_hindi ? `(${p.pub_hindi})` : ''}
+                            {p.public_name} {p.pub_hindi ? `(${p.pub_hindi})` : ''}{(p as any).is_closed ? ' (बंद)' : ''}
                           </option>
                         ))}
                       </select>

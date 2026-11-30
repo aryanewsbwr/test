@@ -774,7 +774,8 @@ export default function VB6DesktopLayout({ user, onLogout }: VB6DesktopLayoutPro
           <CustomerForm 
             onClose={() => setActiveWindow(null)}
             customer={null}
-            publications={openPublications}
+            // Every paper: its retail tab sells closed papers too; its "add paper" box leaves closed ones out itself
+            publications={publications}
             rates={rates}
             ratechanges={ratechanges}
             hawkers={hawkers}
@@ -1073,7 +1074,8 @@ export default function VB6DesktopLayout({ user, onLogout }: VB6DesktopLayoutPro
           <RetailSalePermanentForm 
             isOpen={isRetailSalePermanentOpen}
             onClose={() => setIsRetailSalePermanentOpen(false)}
-            publications={openPublications}
+            // Closed papers too (marked बंद): a yearly book like GK Chronology is still sold over the counter
+            publications={publications}
             rates={rates}
             ratechanges={ratechanges}
             customers={customerList}
