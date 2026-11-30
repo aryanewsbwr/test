@@ -966,6 +966,95 @@ export function printBillsThermal58mm(
 
 
 // ---------------------------------------------------------------------------------------------
+// Payment receipt slip (staff app, 58mm thermal): what the customer gets in hand when he pays the
+// collector. Receipt no. and date instead of bill no. and month; amount due, received and the balance
+// after; who received it; no QR code, only the number to call.
+
+export interface PaymentSlip {
+  receiptNo: string;
+  date: string;            // dd/mm/yyyy
+  customerId: number;
+  name: string;
+  nameHindi?: string;
+  region?: string;
+  dueBefore: number;       // owed before this payment (minus = advance)
+  received: number;
+  balanceAfter: number;    // owed after it (minus = advance)
+  receivedBy: string;
+}
+
+const slipMoney = (n: number) => `₹ ${Math.abs(Number(n) || 0).toFixed(2)}`;
+
+export function renderPaymentReceiptHtml(p: PaymentSlip): string {
+  const c = company();
+  const after = Number(p.balanceAfter) || 0;
+  const before = Number(p.dueBefore) || 0;
+  return `
+    <div class="bill-card">
+      <div class="agency-header no-logo">
+        <div class="agency-text">
+        <div class="agency-name-en">${esc(c.name)}</div>
+        <div class="agency-name-hi">${esc(c.hindi_name)}</div>
+        <div class="agency-address">${esc(c.address)}</div>
+        </div>
+      </div>
+      <div class="solid-rule-thick"></div>
+      <div style="text-align:center;font-weight:900;font-size:14px;margin:3px 0 4px">भुगतान रसीद</div>
+      <div class="meta-grid">
+        <div class="meta-row">
+          <div class="meta-cell"><span class="meta-label">रसीद नं.:</span> <span class="meta-val">${esc(p.receiptNo || '—')}</span></div>
+          <div class="meta-cell text-right"><span class="meta-label">दिनांक:</span> <span class="meta-val">${esc(p.date)}</span></div>
+        </div>
+        <div class="meta-row">
+          <div class="meta-cell"><span class="meta-label">A/c No:</span> <span class="meta-val">${p.customerId}</span></div>
+        </div>
+      </div>
+      <div class="dashed-divider"></div>
+      <div class="customer-section">
+        <div class="customer-name-en">${esc(p.name)}</div>
+        ${p.nameHindi && p.nameHindi !== p.name ? `<div class="customer-name-hi">${esc(p.nameHindi)}</div>` : ''}
+        ${p.region ? `<div class="customer-sub-row"><span>Region: ${esc(p.region)}</span></div>` : ''}
+      </div>
+      <div class="dashed-divider"></div>
+      <div style="display:flex;justify-content:space-between;font-size:12.5px;margin:3px 0"><span>${before < 0 ? 'एडवांस था' : 'कुल राशि'}</span><b>${slipMoney(before)}</b></div>
+      <div class="total-banner-box" style="margin:5px 0"><div class="total-label-left">प्राप्त&nbsp;राशि</div><div class="total-amount-right">${slipMoney(p.received)}</div></div>
+      <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:900;margin:3px 0"><span>${after < 0 ? 'एडवांस' : 'बाकी'}</span><span>${slipMoney(after)}</span></div>
+      <div class="dashed-divider"></div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;margin:3px 0"><span>प्राप्तकर्ता</span><b>${esc(p.receivedBy || '—')}</b></div>
+      <div class="dashed-divider"></div>
+      <div class="footer-notice">
+        <div class="footer-query-line">किसी भी जानकारी के लिए:<br>${esc(c.whatsapp)}${c.phone && c.phone !== c.whatsapp ? ` | ${esc(c.phone)}` : ''}</div>
+        <div class="footer-thanks-line">धन्यवाद!</div>
+      </div>
+    </div>`;
+}
+
+// Opens the slip in its own window, sized 58mm x its own length, and prints it
+export function printPaymentReceipt58mm(p: PaymentSlip): void {
+  const html = `<!DOCTYPE html><html lang="hi"><head><meta charset="UTF-8"><title>Receipt ${esc(p.receiptNo)}</title>
+<style>${THERMAL_58MM_CSS}</style></head><body>
+<div class="print-toolbar no-print"><div style="font-weight:bold;font-size:13px">🧾 भुगतान रसीद ${esc(p.receiptNo)}</div>
+<div><button class="btn-action btn-print" onclick="window.print()">Print</button><button class="btn-action btn-close" onclick="window.close()">Close</button></div></div>
+<div class="receipts-container">${renderPaymentReceiptHtml(p)}</div>
+<script>
+  window.addEventListener('load', () => {
+    try {
+      const card = document.querySelector('.receipts-container');
+      const mm = Math.ceil((card ? card.scrollHeight : document.body.scrollHeight) * 25.4 / 96) + 6;
+      const st = document.createElement('style');
+      st.textContent = '@media print { @page { size: 58mm ' + mm + 'mm; margin: 0; } html, body { width: 58mm; } .no-print { display: none !important; } }';
+      document.head.appendChild(st);
+    } catch (e) {}
+    setTimeout(() => { window.print(); }, 400);
+  });
+</script></body></html>`;
+  const w = window.open('', '_blank');
+  if (!w) { alert('प्रिंट विंडो नहीं खुली — pop-up की अनुमति दें'); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+}
+
+
+// ---------------------------------------------------------------------------------------------
 // Due reminder slips: the payment reminder each customer gets on WhatsApp, drawn as a 58mm slip
 // in the same design as the monthly bill, for the due list screen and for printing.
 

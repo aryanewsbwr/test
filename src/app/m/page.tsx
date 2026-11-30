@@ -5,7 +5,7 @@
 // Nothing is saved without the जाँच (confirm) screen, and nothing is deleted from here.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { renderSingleThermalBillHtml, printBillsThermal58mm, THERMAL_58MM_CSS } from '@/lib/billThermalExport';
+import { renderSingleThermalBillHtml, printBillsThermal58mm, THERMAL_58MM_CSS, renderPaymentReceiptHtml, printPaymentReceipt58mm, type PaymentSlip } from '@/lib/billThermalExport';
 
 type View = 'loading' | 'login' | 'home' | 'search' | 'customer' | 'pay' | 'confirm' | 'done' | 'dues' | 'voice' | 'later'
   | 'stop' | 'start' | 'extra' | 'change-confirm' | 'change-done';
@@ -156,6 +156,8 @@ const EN: Record<string, string> = {
   'बिल भेजें': 'Send bill',
   'बिल': 'Bill',
   'बिल प्रिंट (58mm)': 'Print bill (58mm)',
+  'रसीद': 'Receipt',
+  'रसीद प्रिंट (58mm)': 'Print receipt (58mm)',
   'बिल आ रहा है...': 'Loading the bill...',
   'बंद करें': 'Close',
   'प्रिंट करें': 'Print',
@@ -437,7 +439,7 @@ export default function MobileApp() {
           }} />
       ));
     case 'done':
-      return shell(customer && saved && <Done c={customer} saved={saved} next={() => { history.current = ['home']; setView('search'); }} home={() => { history.current = []; setView('home'); }} />);
+      return shell(customer && saved && me && <Done c={customer} saved={saved} me={me} next={() => { history.current = ['home']; setView('search'); }} home={() => { history.current = []; setView('home'); }} />);
     case 'dues':
       return shell(<Dues me={me} back={back} open={id => openCustomer(id)} />, true);
     case 'voice':
@@ -827,8 +829,38 @@ function Confirm({ c, payment, back, save, message }: { c: Customer; payment: Pa
   );
 }
 
-function Done({ c, saved, next, home }: { c: Customer; saved: Saved; next: () => void; home: () => void }) {
+// The payment receipt slip (58mm thermal): shown first, then printed
+function ReceiptPreview({ slip, close }: { slip: PaymentSlip; close: () => void }) {
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>${THERMAL_58MM_CSS} body{background:#fff;margin:0;display:flex;justify-content:center;padding:8px 0}</style></head><body>${renderPaymentReceiptHtml(slip)}</body></html>`;
+  return (
+    <div className="fixed top-0 right-0 bottom-0 left-0 z-50 flex flex-col" style={{ background: 'rgba(0,0,0,0.55)' }}>
+      <div className="m-3 flex-1 min-h-0 flex flex-col rounded-2xl bg-white overflow-hidden">
+        <div className="px-4 py-3 border-b flex items-center justify-between text-[20px] font-bold" style={{ borderColor: C.line, color: C.navy }}>
+          <span>🧾 {T('रसीद')} {slip.receiptNo}</span>
+          <button onClick={close} className="px-3 text-[24px]" style={{ color: C.grey }}>✕</button>
+        </div>
+        <div className="flex-1 min-h-0 overflow-auto" style={{ background: '#E5E7EB' }}>
+          <iframe title="receipt" srcDoc={html} className="w-full border-0 bg-white" style={{ height: '900px' }} />
+        </div>
+        <div className="p-3 grid grid-cols-2 gap-3 border-t" style={{ borderColor: C.line }}>
+          <BigButton outline color={C.navy} onClick={close}>{T('बंद करें')}</BigButton>
+          <BigButton onClick={() => printPaymentReceipt58mm(slip)}>🖨 {T('प्रिंट करें')}</BigButton>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Done({ c, saved, me, next, home }: { c: Customer; saved: Saved; me: Me; next: () => void; home: () => void }) {
   const phone = c.phones[0];
+  const [slipOpen, setSlipOpen] = useState(false);
+  // Owed before this payment = owed after it + what was paid (minus = advance)
+  const slip: PaymentSlip = {
+    receiptNo: String(saved.receipt_no || saved.recp_no || ''), date: today(), customerId: c.customer_id,
+    name: c.name_eng || c.name, nameHindi: c.name, region: c.region,
+    dueBefore: Math.round((Number(saved.balance) + Number(saved.amount)) * 100) / 100, received: Number(saved.amount),
+    balanceAfter: Number(saved.balance), receivedBy: me.name
+  };
   const text = `आर्यन न्यूज़ एजेंसी, ब्यावर\nरसीद${saved.receipt_no ? ` नं. ${saved.receipt_no}` : ''} · ${today()}\nग्राहक: ${c.name} (#${c.customer_id})\nजमा राशि: ${rupees(saved.amount)}\n${saved.balance > 1 ? `बाकी बकाया: ${rupees(saved.balance)}` : saved.balance < 0 ? `एडवांस: ${rupees(saved.balance)}` : 'कोई बकाया नहीं'}\nधन्यवाद।`;
   return (
     <div className="px-5 pt-16 text-center">
@@ -837,6 +869,8 @@ function Done({ c, saved, next, home }: { c: Customer; saved: Saved; next: () =>
       <p className="text-[21px] mt-3">{nm(c)}{saved.receipt_no ? ` · ${en() ? 'Receipt' : 'रसीद'} ${saved.receipt_no}` : ''}</p>
       <p className="text-[19px] mt-2" style={{ color: C.grey }}>अब {saved.balance < 0 ? T('एडवांस') : T('बकाया')} {rupees(saved.balance)}</p>
       <div className="mt-14 space-y-3">
+        <BigButton onClick={() => setSlipOpen(true)}>🧾 {T('रसीद प्रिंट (58mm)')}</BigButton>
+        {slipOpen && <ReceiptPreview slip={slip} close={() => setSlipOpen(false)} />}
         {phone && <a href={wa(phone, text)} className="w-full min-h-[64px] rounded-2xl text-white text-[22px] font-bold flex items-center justify-center gap-2" style={{ background: C.green }}><Icon name="chat" /> {T('WhatsApp पर रसीद भेजें')}</a>}
         <BigButton outline color={C.navy} onClick={next}>{T('अगला ग्राहक')}</BigButton>
         <button onClick={home} className="w-full min-h-[54px] text-[19px]" style={{ color: C.grey }}>{T('होम पर जाएँ')}</button>
