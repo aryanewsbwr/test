@@ -184,11 +184,20 @@ export async function GET(req: NextRequest) {
     if (p.get('report') === 'check') return NextResponse.json(await checkReport());
     if (p.get('report') === 'receipts') return NextResponse.json(await receiptsSince());
     const from = p.get('from') || '2000-01-01', to = p.get('to') || '2999-12-31', show = p.get('show') || 'pending';
-    let q = db.from('bank_credits').select('*').gte('credit_date', from).lte('credit_date', to).order('credit_date', { ascending: false }).order('key');
-    if (show === 'pending') q = q.eq('status', '');
-    else if (show === 'ok' || show === 'out') q = q.eq('status', show);
-    else if (show === 'norec') q = q.eq('status', 'ok').is('receipt_no', null);
-    const { data: credits, error } = await q.limit(3000);
+    // Read page by page: the database sends at most 1,000 rows at a time, and a long date range has more
+    // (the oldest dates were silently cut off before)
+    const credits: any[] = [];
+    let error: any = null;
+    for (let at = 0; at < 20000; at += 1000) {
+      let q = db.from('bank_credits').select('*').gte('credit_date', from).lte('credit_date', to).order('credit_date', { ascending: false }).order('key');
+      if (show === 'pending') q = q.eq('status', '');
+      else if (show === 'ok' || show === 'out') q = q.eq('status', show);
+      else if (show === 'norec') q = q.eq('status', 'ok').is('receipt_no', null);
+      const page = await q.range(at, at + 999);
+      if (page.error) { error = page.error; break; }
+      credits.push(...(page.data || []));
+      if (!page.data || page.data.length < 1000) break;
+    }
     if (error) {
       if (error.code === '42P01' || error.code === 'PGRST205') return NextResponse.json({ error: 'पहले supabase/bank_milan.sql एक बार चलाएँ', missing: true }, { status: 400 });
       throw new Error(error.message);
