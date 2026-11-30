@@ -12,6 +12,7 @@ import { doubleHtml } from '@/lib/bankDouble';
 import { checkHtml } from '@/lib/bankCheck';
 import DateInput from '@/components/DateInput';
 import BankMilanCards from '@/components/forms/BankMilanCards';
+import BankReceiptDialog from '@/components/forms/BankReceiptDialog';
 
 // Bank Milan (बैंक जमा मिलान): which customer each UPI credit in the PNB account came from.
 // Upload the PNB statement (and the PhonePe one for full payer names); the website suggests the
@@ -19,7 +20,6 @@ import BankMilanCards from '@/components/forms/BankMilanCards';
 // Staff confirm (✓), mark "not a customer" (बाहर), and fill in the receipt number and hawker.
 
 // UPI receipts from this screen are off while Himanshu makes them in the old software (24 Nov 2026)
-const UPI_RECEIPTS_ON = false;
 const pad = (n: number) => String(n).padStart(2, '0');
 const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const dmy = (iso: string) => (iso ? `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}` : '');
@@ -33,8 +33,10 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
   const [show, setShow] = useState<'pending' | 'all' | 'ok' | 'norec' | 'out'>('pending');
   // Confirmed credits ticked for a UPI receipt, and the ones held back as maybe already receipted
   const [ticked, setTicked] = useState<Set<string>>(new Set());
-  const [held, setHeld] = useState<string[]>([]);
-  const [making, setMaking] = useState(false);
+  // Who makes UPI receipts ('claude' = Himanshu, 'app' = this website); the preview dialog
+  const [receiptSide, setReceiptSide] = useState<{ value: 'claude' | 'app'; ready: boolean }>({ value: 'claude', ready: false });
+  const [receiptDialog, setReceiptDialog] = useState<string[] | null>(null);
+  const UPI_RECEIPTS_ON = receiptSide.value === 'app';
   const [rows, setRows] = useState<any[]>([]);
   const [pending, setPending] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -269,38 +271,19 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
     } catch (err: any) { setMsg({ text: err.message, error: true }); }
   };
 
-  // Part 2: UPI receipts for the ticked confirmed credits (book 60001-60600, office)
-  const makeReceipts = async (keys: string[], force = false) => {
-    if (!keys.length) return;
-    const sum = rows.filter(r => keys.includes(r.key)).reduce((t, r) => t + r.amount, 0);
-    if (!confirm(`${keys.length} जमा (${rupees(sum)}) की UPI रसीद बनेगी — UPI बुक 60001-60600 से, दुकान के नाम, और ग्राहक का बकाया घटेगा।${force ? '\n\nये वो जमा हैं जिनकी शायद पहले से रसीद है — फिर भी बनाएँ?' : ''}\n\nबनाएँ?`)) return;
-    setMaking(true);
-    setMsg({ text: 'रसीद बन रही हैं...' });
+  useEffect(() => {
+    fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'receipt_setting' }) })
+      .then(r => r.json()).then(d => { if (d.value) setReceiptSide({ value: d.value, ready: !!d.ready }); }).catch(() => {});
+  }, []);
+  const switchSide = async (value: 'claude' | 'app') => {
+    if (value === 'app' && !confirm('अब से UPI रसीद वेबसाइट बनाएगी।\n\nयह तभी करें जब हिमांशु ने "live" कहा हो और उनकी तरफ़ से रसीद बनाना बंद हो गया हो — नहीं तो एक ही भुगतान की दो रसीद बनेंगी।\n\nबदलें?')) return;
     try {
-      const res = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'make_receipts', keys, force }) });
-      const out = await res.json();
-      if (!res.ok) throw new Error(out.error || 'नहीं बनीं');
-      const results: any[] = out.results || [];
-      const made = results.filter(r => r.ok);
-      const maybe = results.filter(r => r.maybe);
-      const failed = results.filter(r => !r.ok && !r.maybe);
-      setHeld(maybe.map(r => r.key));
+      const res = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'receipt_setting', value }) });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || 'नहीं बदला (सिर्फ़ एडमिन बदल सकता है)');
+      setReceiptSide({ value: d.value, ready: !!d.ready });
       setTicked(new Set());
-      const who = (k: string) => rows.find(r => r.key === k);
-      setMsg({
-        error: failed.length > 0,
-        text: [
-          made.length ? `✓ ${made.length} रसीद बनीं: ${made.map(r => `#${who(r.key)?.customer_id} → ${r.receipt_no}`).join(', ')}` : '',
-          maybe.length ? `⚠ ${maybe.length} रोकी गईं (शायद हॉकर की रसीद पहले से है): ${maybe.map(r => `#${who(r.key)?.customer_id} ${r.error.replace('शायद पहले से रसीद है: ', '')}`).join('; ')} — रसीद नं. खाने में वही नंबर भरें, या नीचे "फिर भी बनाएँ"` : '',
-          failed.length ? `✗ ${failed.length} नहीं बनीं: ${failed.map(r => `#${who(r.key)?.customer_id || r.key}: ${r.error}`).join('; ')}` : ''
-        ].filter(Boolean).join('  |  ')
-      });
-      load(true);
-    } catch (err: any) {
-      setMsg({ text: err.message, error: true });
-    } finally {
-      setMaking(false);
-    }
+    } catch (err: any) { setMsg({ text: err.message, error: true }); }
   };
 
   const hawkerOptions = useMemo(() => {
@@ -362,6 +345,13 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
           <DateInput value={to} onValue={v => setTo(v)} className="px-1 border border-[#7F9DB9] bg-white" />
           <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="नाम, UPI ID, राशि, रसीद खोजें..." className="flex-1 min-w-[160px] px-1.5 py-0.5 border border-[#7F9DB9] bg-white" />
           <button onClick={() => load()} className="px-2 py-1 border border-[#808080] bg-white font-bold cursor-pointer">↻</button>
+          <label title="UPI रसीद कौन बनाता है — सिर्फ़ एक तरफ़ से" className="flex items-center gap-1 px-1.5 py-0.5 border border-[#808080] bg-white font-bold">
+            UPI रसीद:
+            <select value={receiptSide.value} disabled={!receiptSide.ready} onChange={e => switchSide(e.target.value as any)} className={`font-bold ${UPI_RECEIPTS_ON ? 'text-emerald-800' : 'text-slate-700'}`}>
+              <option value="claude">Claude (हिमांशु)</option>
+              <option value="app">App (वेबसाइट)</option>
+            </select>
+          </label>
           <button onClick={() => printBook('day')} title="चुनी तारीख (या ऊपर की तारीखों) की सभी जमा — 1 A4 पेज, पुरानी पहले, नीचे खाली लाइनें" className="px-2 py-1 bg-[#0A246A] text-white font-bold cursor-pointer">🖨 दिन की शीट</button>
           <button onClick={() => printBook('book')} title="27-10 से आज तक की सब जमा — नई पहले, पेज जोड़ी में (दोनों तरफ़ छपाई)" className="px-2 py-1 bg-[#1F4E78] text-white font-bold cursor-pointer">📒 पूरा रजिस्टर</button>
           <button onClick={() => printList('naam')} title="जिनका ग्राहक या रसीद नं. बाकी है — पूरा बैंक विवरण, नई तारीख पहले (A4 आड़ा)" className="px-2 py-1 bg-[#7A3B00] text-white font-bold cursor-pointer">📋 नाम / रसीद बाकी</button>
@@ -376,22 +366,14 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
         </div>
 
         {msg && <div className={`px-2 py-1 border font-bold shrink-0 break-words max-h-28 overflow-auto ${msg.error ? 'bg-red-50 border-red-400 text-red-800' : 'bg-emerald-50 border-emerald-400 text-emerald-900'}`}>{msg.text}</div>}
-        {(ticked.size > 0 || held.length > 0) && (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {ticked.size > 0 && (
-              <button disabled={making} onClick={() => makeReceipts(Array.from(ticked))}
-                className="px-3 py-1 bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer disabled:opacity-50">
-                🧾 चुनी {ticked.size} जमा की UPI रसीद बनाएँ ({rupees(rows.filter(r => ticked.has(r.key)).reduce((t, r) => t + r.amount, 0))})
-              </button>
-            )}
-            {held.length > 0 && (
-              <button disabled={making} onClick={() => makeReceipts(held, true)} className="px-3 py-1 border border-amber-600 bg-amber-50 text-amber-900 font-bold cursor-pointer disabled:opacity-50">
-                ⚠ रोकी गई {held.length} की फिर भी बनाएँ
-              </button>
-            )}
-            {ticked.size > 0 && <button onClick={() => setTicked(new Set())} className="px-2 py-1 border border-slate-400 cursor-pointer">चुनाव हटाएँ</button>}
+        {UPI_RECEIPTS_ON && ticked.size > 0 && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0 px-2 py-1 bg-emerald-50 border border-emerald-300">
+            <b className="text-emerald-900">🧾 {ticked.size} चुने · {rupees(rows.filter(r => ticked.has(r.key)).reduce((t, r) => t + r.amount, 0))}</b>
+            <button onClick={() => setReceiptDialog(Array.from(ticked))} className="px-3 py-1 bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer">रसीद बनाएँ — पूर्वावलोकन</button>
+            <button onClick={() => setTicked(new Set())} className="px-2 py-1 border border-slate-400 cursor-pointer">चुनाव हटाएँ</button>
           </div>
         )}
+        {receiptDialog && <BankReceiptDialog keys={receiptDialog} onClose={() => setReceiptDialog(null)} onDone={() => { setTicked(new Set()); load(true); }} />}
 
         <div className="flex-1 min-h-0 flex gap-2">
           <div className="flex-1 min-h-0 overflow-auto bg-slate-50 border border-[#808080]">

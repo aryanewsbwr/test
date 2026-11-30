@@ -202,11 +202,15 @@ export default function BankMilanCards(props: {
                 {hawkerOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </label>
-            {receiptsOn && done && !r.receipt_no && (
-              <label className="flex items-center gap-1 font-bold text-emerald-800 cursor-pointer">
-                <input type="checkbox" checked={ticked.has(r.key)} onChange={e => toggleTick(r.key, e.target.checked)} /> UPI रसीद बनाएँ
-              </label>
-            )}
+            {receiptsOn && (() => {
+              // Who can be ticked: confirmed, not बाहर, no receipt number, not a credit that is split into parts
+              const why = !done ? 'पहले ग्राहक पक्का करें (✓)' : r.receipt_no ? `रसीद नं. पहले से है (${r.receipt_no})` : parts.length ? 'बँटी हुई जमा — हिस्सों की रसीद बनाएँ' : '';
+              return (
+                <label title={why || 'इस जमा की UPI रसीद बनाने के लिए चुनें'} className={`flex items-center gap-1 font-bold ${why ? 'text-slate-400 cursor-not-allowed' : 'text-emerald-800 cursor-pointer'}`}>
+                  <input type="checkbox" disabled={!!why} checked={!why && ticked.has(r.key)} onChange={e => toggleTick(r.key, e.target.checked)} /> रसीद बनाएँ
+                </label>
+              );
+            })()}
           </div>
         )}
         {parts.map(p => card(p, true))}
