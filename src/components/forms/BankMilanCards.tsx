@@ -147,6 +147,16 @@ export default function BankMilanCards(props: {
               <span className={`${btn} border-emerald-600 text-emerald-700 bg-emerald-50 cursor-default`}>✓ पक्का</span>
               <button onClick={() => setPicking(r.key)} className={`${btn} border-blue-500 text-blue-800`}>बदलें</button>
               <button onClick={() => patch(r.key, { status: '' })} className={`${btn} border-slate-400 text-slate-600`}>↺</button>
+              {!isPart && !r.receipt_no && /PAYTM/i.test(`${r.payer_name || ''} ${r.narration || ''}`) && (
+                // A Paytm credit given whole to one customer: he becomes a part with only his own amount
+                <button onClick={async () => {
+                  const v = prompt(`Paytm जमा ₹${r.amount} में ${nameOf(r.customer_id, r.customer_name)} (#${r.customer_id}) का हिस्सा कितना है? (बाकी ₹${rest})`, String(rest));
+                  const amt = Number(String(v || '').replace(/[^\d.]/g, ''));
+                  if (!(amt > 0)) return;
+                  const cid = Number(r.customer_id);
+                  if (await patch(r.key, { status: '', customer_id: null })) await split(r.key, amt, cid);
+                }} className={`${btn} border-indigo-600 text-white bg-indigo-600`}>इसे हिस्सा बनाएँ</button>
+              )}
             </>
           ) : paytm ? (
             <>
