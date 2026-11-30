@@ -55,7 +55,8 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
     if (!quiet) setLoading(true);
     const mine = ++requestNo.current;
     try {
-      const res = await fetch(`/api/bank-milan?from=${from}&to=${to}&show=${show}`, { cache: 'no-store' });
+      // Every credit of the dates is loaded; the बाकी / पक्के / बाहर choice is applied on screen, so a search finds any credit
+      const res = await fetch(`/api/bank-milan?from=${from}&to=${to}&show=all`, { cache: 'no-store' });
       const data = await res.json();
       if (mine !== requestNo.current) return;
       if (!res.ok) throw new Error(data.error || 'लोड नहीं हुआ');
@@ -66,7 +67,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
     } finally {
       if (mine === requestNo.current) setLoading(false);
     }
-  }, [from, to, show]);
+  }, [from, to]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -292,12 +293,25 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
     return list;
   }, [agents]);
 
+  // The dropdown (बाकी + जाँचें / सब / पक्के / बाहर) when nothing is typed; a search looks through every credit of the
+  // dates, in every field: sender, PhonePe name, UPI ID, mobile, UTR, bank text, customer no., Hindi and English name,
+  // receipt no., hawker, amount
+  const byStatus = useMemo(() => rows.filter(r =>
+    show === 'all' ? true
+      : show === 'pending' ? r.status === ''
+      : show === 'norec' ? r.status === 'ok' && !r.receipt_no
+      : r.status === show), [rows, show]);
+  const english = useMemo(() => new Map((all || []).map(c => [c.customer_id, c.name_eng])), [all]);
   const shown = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(r => [r.payer_name, r.phonepe_name, r.payer_vpa, r.payer_mobile, r.customer_id, r.suggest_id, r.customer_name, r.suggest_name, r.receipt_no, r.amount]
-      .some(v => String(v ?? '').toLowerCase().includes(q)));
-  }, [rows, filter]);
+    if (!q) return byStatus;
+    const hit = (r: any) => [r.payer_name, r.phonepe_name, r.payer_vpa, r.payer_mobile, r.key, r.txn_no, r.narration, r.customer_id, r.suggest_id,
+      r.customer_name, r.suggest_name, english.get(Number(r.customer_id)), english.get(Number(r.suggest_id)), r.receipt_no, r.hawker, r.amount, r.note]
+      .some(v => String(v ?? '').toLowerCase().includes(q));
+    // A split part found brings its credit along, and the other way round
+    const found = new Set(rows.filter(hit).map(r => r.key));
+    return rows.filter(r => found.has(r.key) || (r.parent_key && found.has(r.parent_key)) || rows.some(p => p.parent_key === r.key && found.has(p.key)));
+  }, [rows, byStatus, filter, english]);
   const total = shown.reduce((s, r) => s + (r.parent_key ? 0 : r.amount), 0);
   const days = useMemo(() => {
     const m = new Map<string, number>();
@@ -343,7 +357,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
           <DateInput value={from} onValue={v => setFrom(v)} className="px-1 border border-[#7F9DB9] bg-white" />
           <span>से</span>
           <DateInput value={to} onValue={v => setTo(v)} className="px-1 border border-[#7F9DB9] bg-white" />
-          <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="नाम, UPI ID, राशि, रसीद खोजें..." className="flex-1 min-w-[160px] px-1.5 py-0.5 border border-[#7F9DB9] bg-white" />
+          <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="खोजें (सब जमा में): नाम हिंदी/English, ग्राहक नं., UPI ID, मोबाइल, UTR, राशि, रसीद नं..." className="flex-1 min-w-[160px] px-1.5 py-0.5 border border-[#7F9DB9] bg-white" />
           <button onClick={() => load()} className="px-2 py-1 border border-[#808080] bg-white font-bold cursor-pointer">↻</button>
           <label title="UPI रसीद कौन बनाता है — सिर्फ़ एक तरफ़ से" className="flex items-center gap-1 px-1.5 py-0.5 border border-[#808080] bg-white font-bold">
             UPI रसीद:
