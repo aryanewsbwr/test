@@ -650,7 +650,7 @@ function BillPreview({ c, close }: { c: Customer; close: () => void }) {
   useEffect(() => {
     api<{ bill: any }>(`/api/m/bill?id=${c.customer_id}`).then(r => { if (r.ok) setBill(r.data.bill); else setError(r.data.error || T('बिल नहीं मिला')); });
   }, [c.customer_id]);
-  const html = bill ? `<!doctype html><html><head><meta charset="utf-8"><style>${THERMAL_58MM_CSS} body{background:#fff;margin:0;display:flex;justify-content:center;padding:8px 0}</style></head><body>${renderSingleThermalBillHtml(bill)}</body></html>` : '';
+  const html = bill ? `<!doctype html><html><head><meta charset="utf-8"><style>${THERMAL_58MM_CSS} body{background:#fff;margin:0;display:flex;justify-content:center;padding:8px 0}</style></head><body>${renderSingleThermalBillHtml(bill, 'simple', true)}</body></html>` : '';
   return (
     <div className="fixed top-0 right-0 bottom-0 left-0 z-50 flex flex-col" style={{ background: 'rgba(0,0,0,0.55)' }}>
       <div className="m-3 flex-1 min-h-0 flex flex-col rounded-2xl bg-white overflow-hidden">
@@ -665,7 +665,7 @@ function BillPreview({ c, close }: { c: Customer; close: () => void }) {
         </div>
         <div className="p-3 grid grid-cols-2 gap-3 border-t" style={{ borderColor: C.line }}>
           <BigButton outline color={C.navy} onClick={close}>{T('बंद करें')}</BigButton>
-          <BigButton disabled={!bill} onClick={() => printBillsThermal58mm([bill], `Bill ${c.customer_id} ${bill.month} ${bill.year}`)}>🖨 {T('प्रिंट करें')}</BigButton>
+          <BigButton disabled={!bill} onClick={() => printBillsThermal58mm([bill], `Bill ${c.customer_id} ${bill.month} ${bill.year}`, 'simple', true)}>🖨 {T('प्रिंट करें')}</BigButton>
         </div>
       </div>
     </div>

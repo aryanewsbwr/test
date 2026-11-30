@@ -75,7 +75,9 @@ function cleanPhone(p: string | undefined | null): string {
  * Renders HTML for a single modern professional Thermal Bill receipt
  * Exactly matching the layout, typography, borders, and QR payment card shown in the reference bill.
  */
-export function renderSingleThermalBillHtml(b: BillRecord, printMode: BillPrintMode = 'simple'): string {
+// paper: the version printed on the 58mm thermal printer from the staff app: no logo picture (it prints as a dark
+// smudge) and no WhatsApp "not your bill" box (that is for bills sent on WhatsApp)
+export function renderSingleThermalBillHtml(b: BillRecord, printMode: BillPrintMode = 'simple', paper = false): string {
   let displayHindi = getReliableHindiName(b.customer_hindi || '', b.customer_name);
   const cleanEngName = (b.customer_name || '').replace(/\s+crd\b/i, '').trim();
 
@@ -192,8 +194,8 @@ export function renderSingleThermalBillHtml(b: BillRecord, printMode: BillPrintM
     <div class="bill-card">
       
       <!-- Agency Header -->
-      <div class="agency-header">
-        <img class="agency-logo" src="${BOY_LOGO_B64}" alt="">
+      <div class="agency-header${paper ? ' no-logo' : ''}">
+        ${paper ? '' : `<img class="agency-logo" src="${BOY_LOGO_B64}" alt="">`}
         <div class="agency-text">
         <div class="agency-name-en">${esc(company().name)}</div>
         <div class="agency-name-hi">${esc(company().hindi_name)}</div>
@@ -322,7 +324,7 @@ export function renderSingleThermalBillHtml(b: BillRecord, printMode: BillPrintM
         <div class="footer-due-line">कृपया बिल की राशि 5 तारीख तक जमा करें।</div>
         <div class="footer-ss-line">भुगतान के बाद स्क्रीनशॉट व्हाट्सएप पर भेजें।</div>
         <div class="footer-query-line">Queries: WhatsApp ${esc(company().whatsapp)}</div>
-        <div class="footer-wrong-number-line">यदि यह बिल आपका नहीं है, तो कृपया इसे अनदेखा करें और व्हाट्सएप पर केवल "यह मेरा बिल नहीं है" लिखकर भेज दें।</div>
+        ${paper ? '' : `<div class="footer-wrong-number-line">यदि यह बिल आपका नहीं है, तो कृपया इसे अनदेखा करें और व्हाट्सएप पर केवल "यह मेरा बिल नहीं है" लिखकर भेज दें।</div>`}
         <div class="footer-thanks-line">धन्यवाद!</div>
       </div>
 
@@ -684,6 +686,9 @@ export const THERMAL_58MM_CSS = `
     }
 
     /* Total Banner Box */
+    .agency-header.no-logo { justify-content: center; text-align: center; }
+    .agency-header.no-logo .agency-text { text-align: center; }
+
     .total-banner-box {
       border: 1.4px solid #000000;
       border-radius: 6px;
@@ -855,9 +860,10 @@ export const THERMAL_58MM_CSS = `
 export function generateThermal58mmFullHtml(
   bills: BillRecord[],
   title: string = 'Aryan News Agency - Monthly Bills',
-  printMode: BillPrintMode = 'simple'
+  printMode: BillPrintMode = 'simple',
+  paper = false
 ): string {
-  const receiptsHtml = bills.map((b) => renderSingleThermalBillHtml(b, printMode)).join('\n<div class="page-break"></div>\n');
+  const receiptsHtml = bills.map((b) => renderSingleThermalBillHtml(b, printMode, paper)).join('\n<div class="page-break"></div>\n');
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -904,14 +910,15 @@ ${THERMAL_58MM_CSS}
 export function printBillsThermal58mm(
   bills: BillRecord[],
   title: string = 'Aryan News Agency - Monthly Bills',
-  printMode: BillPrintMode = 'simple'
+  printMode: BillPrintMode = 'simple',
+  paper = false
 ): void {
   if (!bills || bills.length === 0) {
     alert('No bills available to print.');
     return;
   }
 
-  const html = generateThermal58mmFullHtml(bills, title, printMode);
+  const html = generateThermal58mmFullHtml(bills, title, printMode, paper);
   const printWindow = window.open('', '_blank');
   if (printWindow) {
     printWindow.document.open();
