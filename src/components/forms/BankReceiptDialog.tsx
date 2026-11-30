@@ -5,6 +5,7 @@
 // printable list of receipts made and an undo for the batch (same day only).
 
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 const rupees = (n: number) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const dmy = (iso: string) => (iso ? `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}` : '');
@@ -66,14 +67,16 @@ ${result.made.map((m, i) => `<tr><td>${i + 1}</td><td>${name(m.key)} #${m.custom
     w.document.close();
   };
 
-  return (
-    <div className="fixed top-0 left-0 right-0 bottom-0 z-50 bg-black/40 flex items-start justify-center p-4" onClick={onClose}>
-      <div className="bg-white rounded-lg shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col text-[13px]" onClick={e => e.stopPropagation()}>
-        <div className="px-4 py-2 border-b flex items-center justify-between font-bold text-[15px]">
+  // Drawn over the whole screen (not inside the Bank Milan window, which shrinks it and cut off the buttons);
+  // the header and the buttons stay in view and only the list scrolls
+  return createPortal(
+    <div className="fixed top-0 left-0 right-0 bottom-0 z-[9999] bg-black/40 flex items-center justify-center p-3" onClick={onClose}>
+      <div className="bg-white rounded-lg shadow-2xl w-full max-w-4xl h-[min(92vh,900px)] flex flex-col text-[13px] overflow-hidden" onClick={e => e.stopPropagation()}>
+        <div className="px-4 py-2 border-b flex items-center justify-between font-bold text-[15px] shrink-0">
           <span>{result ? '🧾 UPI रसीदें बनीं' : '🧾 UPI रसीद — पूर्वावलोकन'}</span>
           <button onClick={onClose} className="px-2 text-slate-500 hover:text-red-600 cursor-pointer">✕</button>
         </div>
-        <div className="p-4 overflow-auto flex-1">
+        <div className="p-4 overflow-auto flex-1 min-h-0">
           {error && <div className="mb-2 px-2 py-1 bg-red-50 border border-red-400 text-red-800 font-bold">{error}</div>}
           {!rows && busy && <div className="text-slate-500">जाँच हो रही है...</div>}
 
@@ -125,7 +128,7 @@ ${result.made.map((m, i) => `<tr><td>${i + 1}</td><td>${name(m.key)} #${m.custom
             </div>
           )}
         </div>
-        <div className="px-4 py-2 border-t flex items-center gap-2 justify-end">
+        <div className="px-4 py-2 border-t flex flex-wrap items-center gap-2 justify-end shrink-0 bg-slate-50">
           {!result && rows && <span className="mr-auto text-slate-600">बनेंगी: {toMake.length} · {rupees(toMake.reduce((s, r) => s + r.amount, 0))}</span>}
           {!result && <button disabled={busy || !toMake.length} onClick={confirmMake} className="px-4 py-1.5 bg-emerald-700 text-white font-bold rounded disabled:opacity-40 cursor-pointer">पक्का करें ({toMake.length})</button>}
           {result && !undone && <button onClick={printResult} className="px-3 py-1.5 bg-[#0A246A] text-white font-bold rounded cursor-pointer">🖨 सूची छापें</button>}
@@ -133,6 +136,7 @@ ${result.made.map((m, i) => `<tr><td>${i + 1}</td><td>${name(m.key)} #${m.custom
           <button onClick={onClose} className="px-3 py-1.5 border border-slate-400 rounded cursor-pointer">बंद करें</button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
