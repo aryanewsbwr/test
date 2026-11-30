@@ -847,6 +847,15 @@ export const THERMAL_58MM_CSS = `
         padding: 0;
       }
 
+      /* Android's print service ignores "58mm auto" and cuts the slip into fixed ~110mm pages.
+         A block that does not fit moves whole to the next page, so the QR code is never cut in half
+         (a cut QR cannot be scanned). On the roll the pages print one after another as one slip. */
+      .agency-header, .meta-grid, .customer-section, .items-header-row, .line-item-row,
+      .summary-section, .total-banner-box, .qr-payment-section, .qr-code-wrapper, .footer-notice {
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+      }
+
       @page {
         size: 58mm auto;
         margin: 0mm;
