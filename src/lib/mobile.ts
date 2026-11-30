@@ -143,7 +143,7 @@ export async function regionNames(): Promise<Map<number, string>> {
   return names;
 }
 
-interface SearchEntry { card: ReturnType<typeof customerCard>; keys: string; phones: string[] }
+interface SearchEntry { card: ReturnType<typeof customerCard>; keys: string; phones: string[]; loose?: string }
 let searchCache: { at: number; list: SearchEntry[] } | null = null;
 
 // Every customer with the words a search can match (English, Hindi, number, mobile), kept for a few minutes
@@ -162,17 +162,24 @@ export async function searchList(): Promise<SearchEntry[]> {
   const list = rows.map(c => {
     const card = customerCard(c, regionName);
     const phones = phonesOf(c);
-    const keys = [card.name, card.name_eng, String(card.customer_id)].join(' ').toLowerCase();
-    return { card, keys, phones };
+    // The stored Hindi name too, when the card shows another spelling of it
+    const stored = String(c.name_hindi_unicode || '').trim();
+    const keys = [card.name, stored !== card.name ? stored : '', card.name_eng, String(card.customer_id)].join(' ').normalize('NFC').toLowerCase();
+    return { card, keys, phones, loose: loose(keys) };
   });
   searchCache = { at: Date.now(), list };
   return list;
 }
 
-// Hindi vowel signs and nukta dropped, and English vowels after the first letter, so small
-// spelling slips (शर्मा / शरमा, sharma / sharmaa) still match
+// Loose spelling for search: Hindi vowel signs, nukta, half-letters and the nasal dot dropped (शान्तिलाल =
+// शांतिलाल = शतिलल), the one-character nukta letters (क़ ख़ ग़ ज़ ड़ ढ़ फ़ य़) made plain, English vowels after the first
+// letter dropped (sharma / sharmaa), so the way a phone keyboard types Hindi still finds the name
+const NUKTA: Record<string, string> = { 'क़': 'क', 'ख़': 'ख', 'ग़': 'ग', 'ज़': 'ज', 'ड़': 'ड', 'ढ़': 'ढ', 'फ़': 'फ', 'य़': 'य' };
 function loose(s: string): string {
-  return s.toLowerCase()
+  return s.normalize('NFC').toLowerCase()
+    .replace(/[क़ख़ग़ज़ड़ढ़फ़य़]/g, ch => NUKTA[ch] || ch)
+    .replace(/[‌‍]/g, '')
+    .replace(/[नमणङञ]्(?=[क-ह])/g, '')
     .replace(/[़्ँंः]/g, '')
     .replace(/[ा-ौ]/g, '')
     .replace(/(\w)[aeiouy]+/g, '$1')
@@ -190,16 +197,19 @@ export function matchCustomers(list: SearchEntry[], query: string, limit = 30) {
     const phone = digits.length >= 4 ? list.filter(e => e.phones.some(p => p.endsWith(digits) || p.includes(digits))) : [];
     return Array.from(new Set([...exact, ...phone])).slice(0, limit).map(e => e.card);
   }
-  const words = q.split(/\s+/).filter(Boolean);
+  const words = q.normalize('NFC').split(/\s+/).filter(Boolean);
   const looseWords = words.map(loose).filter(Boolean);
+  // Typed without the spaces of the name (जुगलकिशोर for जुगल किशोर) still matches
+  const looseJoined = looseWords.join('');
   const scored: { e: SearchEntry; score: number }[] = [];
   for (const e of list) {
     let score = 0;
     // A name word that starts with what was typed ranks first (श्याम before घनश्याम)
     if (words.every(w => e.keys.includes(w))) score = words.every(w => e.keys.split(/[\s.]+/).some(k => k.startsWith(w))) ? 3 : 2;
     else {
-      const lk = loose(e.keys);
+      const lk = e.loose ?? loose(e.keys);
       if (looseWords.length && looseWords.every(w => lk.includes(w))) score = 1;
+      else if (looseJoined.length >= 3 && lk.replace(/ /g, '').includes(looseJoined)) score = 1;
     }
     // A name that itself starts with what was typed ranks above all others
     if (score && (e.card.name_eng.toLowerCase().startsWith(words[0]) || e.card.name.toLowerCase().startsWith(words[0]))) score = 4;

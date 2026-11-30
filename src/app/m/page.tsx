@@ -5,6 +5,7 @@
 // Nothing is saved without the जाँच (confirm) screen, and nothing is deleted from here.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { renderSingleThermalBillHtml, printBillsThermal58mm, THERMAL_58MM_CSS } from '@/lib/billThermalExport';
 
 type View = 'loading' | 'login' | 'home' | 'search' | 'customer' | 'pay' | 'confirm' | 'done' | 'dues' | 'voice' | 'later'
   | 'stop' | 'start' | 'extra' | 'change-confirm' | 'change-done';
@@ -34,7 +35,8 @@ const isoDay = (offset: number) => { const d = new Date(); d.setDate(d.getDate()
 const showDate = (iso: string) => (iso ? iso.split('-').reverse().join('/') : '');
 
 const C = { navy: '#13315c', green: '#1a7340', orange: '#c2410c', red: '#9f1d1d', cream: '#f8f5ef', line: '#e7e1d6', ink: '#1f2328', grey: '#5f6670' };
-const rupees = (n: number) => `₹${Math.round(Math.abs(n)).toLocaleString('en-IN')}`;
+// A no-break space after ₹: the app's font draws ₹ wider than its slot, so it ran into the first digit
+const rupees = (n: number) => `₹ ${Math.round(Math.abs(n)).toLocaleString('en-IN')}`;
 const today = () => { const d = new Date(); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const wa = (phone: string, text: string) => `https://wa.me/91${phone}?text=${encodeURIComponent(text)}`;
@@ -152,6 +154,12 @@ const EN: Record<string, string> = {
   'बदलें': 'Change',
   'बाहर निकलें': 'Log out',
   'बिल भेजें': 'Send bill',
+  'बिल': 'Bill',
+  'बिल प्रिंट (58mm)': 'Print bill (58mm)',
+  'बिल आ रहा है...': 'Loading the bill...',
+  'बंद करें': 'Close',
+  'प्रिंट करें': 'Print',
+  'बिल नहीं मिला': 'Bill not found',
   'बोलकर काम करें': 'Work by voice',
   'बोलकर कारण': 'Speak the reason',
   'बोलकर खोजें': 'Search by voice',
@@ -635,8 +643,38 @@ function BalanceBox({ balance }: { balance: number }) {
   );
 }
 
+// The customer's latest bill as the 58mm thermal slip: shown first (preview), then printed on the thermal printer
+function BillPreview({ c, close }: { c: Customer; close: () => void }) {
+  const [bill, setBill] = useState<any>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api<{ bill: any }>(`/api/m/bill?id=${c.customer_id}`).then(r => { if (r.ok) setBill(r.data.bill); else setError(r.data.error || T('बिल नहीं मिला')); });
+  }, [c.customer_id]);
+  const html = bill ? `<!doctype html><html><head><meta charset="utf-8"><style>${THERMAL_58MM_CSS} body{background:#fff;margin:0;display:flex;justify-content:center;padding:8px 0}</style></head><body>${renderSingleThermalBillHtml(bill)}</body></html>` : '';
+  return (
+    <div className="fixed top-0 right-0 bottom-0 left-0 z-50 flex flex-col" style={{ background: 'rgba(0,0,0,0.55)' }}>
+      <div className="m-3 flex-1 min-h-0 flex flex-col rounded-2xl bg-white overflow-hidden">
+        <div className="px-4 py-3 border-b flex items-center justify-between text-[20px] font-bold" style={{ borderColor: C.line, color: C.navy }}>
+          <span>🧾 {T('बिल')} {bill ? `· ${bill.month} ${bill.year}` : ''}</span>
+          <button onClick={close} className="px-3 text-[24px]" style={{ color: C.grey }}>✕</button>
+        </div>
+        <div className="flex-1 min-h-0 overflow-auto" style={{ background: '#E5E7EB' }}>
+          {!bill && !error && <p className="p-6 text-center text-[19px]" style={{ color: C.grey }}>{T('बिल आ रहा है...')}</p>}
+          {error && <p className="p-6 text-center text-[19px]" style={{ color: C.red }}>{error}</p>}
+          {bill && <iframe title="bill" srcDoc={html} className="w-full border-0 bg-white" style={{ height: '1400px' }} />}
+        </div>
+        <div className="p-3 grid grid-cols-2 gap-3 border-t" style={{ borderColor: C.line }}>
+          <BigButton outline color={C.navy} onClick={close}>{T('बंद करें')}</BigButton>
+          <BigButton disabled={!bill} onClick={() => printBillsThermal58mm([bill], `Bill ${c.customer_id} ${bill.month} ${bill.year}`)}>🖨 {T('प्रिंट करें')}</BigButton>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function CustomerPage({ c, canStop, back, go }: { c: Customer; canStop: boolean; back: () => void; go: (v: View) => void }) {
   const phone = c.phones[0];
+  const [billOpen, setBillOpen] = useState(false);
   const billText = `नमस्ते ${c.name} जी,\nआर्यन न्यूज़ एजेंसी, ब्यावर\nग्राहक नं. ${c.customer_id}\n${c.balance > 1 ? `आपका बकाया ${rupees(c.balance)} है` : c.balance < 0 ? `आपके ${rupees(c.balance)} जमा (एडवांस) हैं` : 'आपका कोई बकाया नहीं है'}${c.bill ? ` (${c.bill.month_hindi} ${c.bill.year} तक का बिल)` : ''}।\nधन्यवाद।`;
   return (
     <>
@@ -674,6 +712,8 @@ function CustomerPage({ c, canStop, back, go }: { c: Customer; canStop: boolean;
             <BigButton outline color={C.navy} onClick={() => go('start')}>{T('अखबार चालू')}</BigButton>
           </div>
         )}
+        <BigButton outline color={C.navy} onClick={() => setBillOpen(true)}>🧾 {T('बिल प्रिंट (58mm)')}</BigButton>
+        {billOpen && <BillPreview c={c} close={() => setBillOpen(false)} />}
         <div className="grid grid-cols-2 gap-3">
           {canStop && <BigButton outline color={C.navy} onClick={() => go('extra')}>{T('अतिरिक्त अखबार')}</BigButton>}
           {phone
