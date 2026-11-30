@@ -43,7 +43,7 @@ export function dueListHtml(rows: any[], opts: DueListOptions, today = new Date(
   }
   if (!groups.length) groups.push({ name: opts.regionName, rows: [] });
   const block = (g: { name: string; rows: any[] }) => `
-  <table class="region-block">
+  <table class="region-block"><colgroup><col style="width:70px"><col><col style="width:40%"></colgroup>
     <thead>
       <tr><th colspan="3" class="headcell">
         <div class="head">
@@ -75,14 +75,15 @@ export function dueListHtml(rows: any[], opts: DueListOptions, today = new Date(
   .mid .region { font-size: 30px; font-weight: 900; line-height: 1; }
   .meta { flex: 1; text-align: right; font-size: 13px; font-weight: 700; white-space: nowrap; }
   th.headcell { padding: 0 0 2px; border-bottom: none; font-weight: 400; }
-  table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 4px; table-layout: fixed; }
   thead th { font-size: 13px; text-align: left; border-bottom: 1.5px solid #000; padding: 4px 6px; }
   thead { display: table-header-group; }
   tr { page-break-inside: avoid; }
-  td { border-bottom: 1px solid #999; padding: 5px 6px; font-size: 14px; vertical-align: top; }
+  /* Tight rows (about 6.5 mm) so 38-40 customers fit on a page; long text stays on one line */
+  td { border-bottom: 1px solid #999; padding: 2px 6px; font-size: 14px; line-height: 1.3; vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .name { font-weight: 600; }
   .tag { font-size: 10px; font-weight: 400; }
-  .addr { font-size: 12.5px; width: 42%; }
+  .addr { font-size: 12.5px; width: 40%; }
   .amt { width: 70px; text-align: right; font-weight: 800; font-size: 15px; }
   th.amt { text-align: right; }
   /* The total once, after the last customer, not repeated on every page */
