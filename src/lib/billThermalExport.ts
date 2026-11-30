@@ -903,6 +903,15 @@ ${THERMAL_58MM_CSS}
 
   <script>
     window.addEventListener('load', () => {
+      ${paper ? `// Phones: the paper is exactly 58mm wide and as long as the bill, so the print service makes one
+      // piece of it (a page height it does not know made it use its default roll and cut the bill in two)
+      try {
+        const card = document.querySelector('.receipts-container');
+        const mm = Math.ceil((card ? card.scrollHeight : document.body.scrollHeight) * 25.4 / 96) + 6;
+        const st = document.createElement('style');
+        st.textContent = '@media print { @page { size: 58mm ' + mm + 'mm; margin: 0; } html, body { width: 58mm; } .no-print { display: none !important; } }';
+        document.head.appendChild(st);
+      } catch (e) {}` : ''}
       setTimeout(() => {
         window.print();
       }, 400);
