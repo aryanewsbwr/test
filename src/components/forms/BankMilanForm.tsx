@@ -348,7 +348,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
         <button onClick={onClose} className="w-5 h-4 bg-[#ECE9D8] border border-[#808080] text-black text-[10px] font-bold hover:bg-red-600 hover:text-white cursor-pointer">✕</button>
       </div>
 
-      <div className="p-2 space-y-2 flex-1 min-h-0 flex flex-col">
+      <div className="p-2 space-y-2 flex-1 min-h-0 flex flex-col select-text">
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <select value={day} onChange={e => setDay(e.target.value)} className="px-2 py-1 border border-[#7F9DB9] bg-white font-bold rounded">
             <option value="">सभी तारीखें</option>

@@ -231,7 +231,7 @@ export default function BankMilanCards(props: {
   };
 
   return (
-    <div className="p-2 bg-slate-50">
+    <div className="p-2 bg-slate-50 select-text">
       {top.slice(0, limit).map(r => card(r))}
       {top.length > limit && (
         <button onClick={() => setLimit(l => l + 100)} className="w-full py-2 mb-2 border border-blue-400 rounded bg-white text-blue-800 font-bold cursor-pointer hover:bg-blue-50">
