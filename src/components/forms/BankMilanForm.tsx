@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { readPackage, packageTotals } from '@/lib/bankMilanPackage';
 import { useWindowActive } from '@/components/MdiWindow';
 import { allCustomers, CachedCustomer, searchCustomers } from '@/lib/customerCache';
-import { HAWKER_CODES, parseCsv, parsePhonePeStatement, parsePnbStatement } from '@/lib/bankMilan';
+import { HAWKER_CODES, parseCsv, parsePhonePeStatement, parsePnbStatement, parsePaytmStatement } from '@/lib/bankMilan';
 import { printRegister, SHEET_ORDERS, type SheetOrder } from '@/lib/bankRegisterPrint';
 import { nameReceiptHtml, pendingCheckHtml, printHtml, openHtml } from '@/lib/bankPendingPrint';
 import { regionsHtml } from '@/lib/bankRegions';
@@ -211,6 +211,34 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
     } catch (err: any) { setMsg({ text: err.message, error: true }); }
   };
 
+  // Paytm for Business report: its payments become the parts of the bank's PAYTM credits (plan shown first)
+  const uploadPaytm = async (file: File) => {
+    setMsg({ text: 'Paytm फाइल पढ़ी जा रही है...' });
+    try {
+      if (/\.xlsx?$/i.test(file.name)) throw new Error('यह Excel फाइल है। Paytm से रिपोर्ट "CSV" में डाउनलोड करें, या Excel में खोलकर "Save As → CSV" करें।');
+      const { payments, columns, problem } = parsePaytmStatement(await readFile(file));
+      if (problem || !payments.length) throw new Error(`${problem || 'कोई सफल भुगतान नहीं मिला'}${columns.length ? ` — फाइल के कॉलम: ${columns.slice(0, 12).join(', ')} (यह Claude को भेजें)` : ''}`);
+      const call = async (dry: boolean) => {
+        const res = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'paytm_import', payments, dry }) });
+        const out = await res.json();
+        if (!res.ok) throw new Error(out.error);
+        return out;
+      };
+      const plan = await call(true);
+      const lines = [
+        `फाइल में ${payments.length} सफल भुगतान।`,
+        plan.matched.length ? `✓ ${plan.matched.length} Paytm जमा मिलीं: ${plan.matched.map((m: any) => `${dmy(m.credit_date)} ${rupees(m.amount)} (${m.count} ग्राहक)`).join(', ')}` : '✗ कोई Paytm जमा राशि से नहीं मिली।',
+        plan.skipped.length ? `छोड़ी गईं: ${plan.skipped.map((k: any) => `${dmy(k.credit_date)} ${rupees(k.amount)} — ${k.reason}`).join('; ')}` : '',
+        plan.unmatched.length ? `बैंक में नहीं मिलीं: ${plan.unmatched.map((u: any) => `${dmy(u.to)} ${rupees(u.sum)} (${u.count})`).join(', ')}` : ''
+      ].filter(Boolean);
+      if (!plan.matched.length) { setMsg({ text: lines.join('  |  '), error: true }); return; }
+      if (!confirm(lines.join(String.fromCharCode(10, 10)) + String.fromCharCode(10, 10) + 'इन जमा में ग्राहकों के हिस्से जोड़ें? (हर हिस्से का ग्राहक सुझाव से आएगा, ✓ आप करेंगे)')) { setMsg(null); return; }
+      const done = await call(false);
+      setMsg({ text: `✓ Paytm: ${done.credits} जमा में ${done.parts} हिस्से जुड़े।${done.unmatched.length ? ` ${done.unmatched.length} सेटलमेंट बैंक में नहीं मिले।` : ''}` });
+      load(true);
+    } catch (err: any) { setMsg({ text: err.message, error: true }); }
+  };
+
   const readFile = (file: File) => new Promise<string>((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result || ''));
@@ -364,6 +392,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
           </select>
           {fileButton('⬆ PNB स्टेटमेंट (CSV)', uploadPnb, 'PNB ONE BIZ से डाउनलोड किया CSV स्टेटमेंट')}
           {fileButton('⬆ PhonePe स्टेटमेंट (CSV)', uploadPhonePe, 'PhonePe Business का CSV — भेजने वाले का पूरा नाम जोड़ता है')}
+          {fileButton('⬆ Paytm स्टेटमेंट (CSV)', uploadPaytm, 'Paytm for Business की भुगतान रिपोर्ट (CSV) — हर Paytm जमा में ग्राहकों के हिस्से अपने-आप जुड़ते हैं')}
           <span className="font-bold text-[#800000] ml-2">तारीख</span>
           <DateInput value={from} onValue={v => setFrom(v)} className="px-1 border border-[#7F9DB9] bg-white" />
           <span>से</span>

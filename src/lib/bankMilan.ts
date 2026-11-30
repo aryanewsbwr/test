@@ -115,6 +115,64 @@ export function parsePhonePeStatement(text: string): PhonePeCredit[] {
     .filter(r => r.utr);
 }
 
+// Paytm for Business payments report: one row per customer payment, settled to the bank as one
+// "PAYTM PAYMENTS SERVICES" credit. Columns are found by their heading, so the common Paytm layouts work.
+export interface PaytmPayment {
+  date: string;            // yyyy-mm-dd of the payment
+  amount: number;
+  name: string;            // customer's name as Paytm shows it
+  vpa: string;
+  mobile: string;
+  ref: string;             // RRN / UTR / order id
+  settle: string;          // settlement id or UTR, when the file has one
+  settle_date: string;     // yyyy-mm-dd the money went to the bank, when the file has it
+}
+const isoAny = (d: string) => {
+  const t = String(d || '').trim();
+  const iso = isoFromDmy(t);
+  if (iso) return iso;
+  const m = t.match(/^([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{1,2}),?\s+(\d{4})/);   // Nov 28, 2026
+  return m && MONTHS[m[1].toLowerCase()] ? `${m[3]}-${MONTHS[m[1].toLowerCase()]}-${m[2].padStart(2, '0')}` : '';
+};
+export function parsePaytmStatement(text: string): { payments: PaytmPayment[]; columns: string[]; problem?: string } {
+  const rows = parseCsv(text.replace(/^﻿/, '')).map(r => r.map(c => String(c ?? '').replace(/^'+/, '').trim()));
+  // The heading row: the first one with an amount column and a date column
+  const hi = rows.findIndex(r => r.some(c => /amount/i.test(c)) && r.some(c => /date|time/i.test(c)));
+  if (hi < 0) return { payments: [], columns: [], problem: 'इस फाइल में राशि (Amount) और तारीख (Date) के कॉलम नहीं मिले' };
+  const head = rows[hi].map(h => h.toLowerCase());
+  const col = (...res: RegExp[]) => { for (const re of res) { const i = head.findIndex(h => re.test(h)); if (i >= 0) return i; } return -1; };
+  const at = {
+    amount: col(/^(transaction|txn|order|payment)?\s*amount/, /amount/),
+    date: col(/^(transaction|txn|payment|order)\s*(date|time)/, /^date/, /created/, /date/),
+    status: col(/status/),
+    name: col(/customer\s*name/, /payer\s*name/, /sender\s*name/, /^name$/, /customer/),
+    vpa: col(/vpa/, /upi\s*id/, /payer\s*(upi|address)/),
+    mobile: col(/mobile/, /phone/),
+    ref: col(/rrn/, /bank\s*(txn|transaction)?\s*(ref|id)/, /utr/, /order\s*id/, /transaction\s*id/),
+    settle: col(/settlement\s*(id|utr|ref)/, /payout\s*(id|utr)/, /utr\s*no/),
+    settle_date: col(/settle(ment|d)?\s*date/, /payout\s*date/)
+  };
+  if (at.amount < 0 || at.date < 0) return { payments: [], columns: rows[hi], problem: 'राशि या तारीख का कॉलम नहीं पहचाना गया' };
+  const g = (r: string[], i: number) => (i >= 0 ? String(r[i] ?? '').trim() : '');
+  const payments: PaytmPayment[] = [];
+  for (const r of rows.slice(hi + 1)) {
+    if (r.length < 2) continue;
+    const status = g(r, at.status).toLowerCase();
+    if (status && !/success|settled|paid|complete/.test(status)) continue;   // failed / refunded payments are left out
+    const amount = money(g(r, at.amount));
+    const date = isoAny(g(r, at.date));
+    if (!(amount > 0) || !date) continue;
+    const vpa = g(r, at.vpa);
+    const mobileRaw = g(r, at.mobile).replace(/\D/g, '');
+    payments.push({
+      date, amount: Math.round(amount * 100) / 100, name: g(r, at.name), vpa,
+      mobile: /^[6-9]\d{9}$/.test(mobileRaw.slice(-10)) ? mobileRaw.slice(-10) : mobileFromVpa(vpa),
+      ref: g(r, at.ref), settle: g(r, at.settle), settle_date: isoAny(g(r, at.settle_date))
+    });
+  }
+  return { payments, columns: rows[hi] };
+}
+
 // ---- name likeness (PhonePe name or the bank's short sender name against a customer's name)
 const STOP = new Set(['ji', 'mr', 'mrs', 'dr', 'smt', 's', 'o', 'so', 'br', 'kumar', 'singh', 'sri', 'shri', 'the']);
 export const nameWords = (s: string) => (String(s || '').toLowerCase().match(/[a-z0-9]+/g) || []);

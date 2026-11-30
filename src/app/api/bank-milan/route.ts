@@ -329,6 +329,56 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, filled });
     }
 
+    // Paytm report: each settlement (its customers' payments added up) is matched to the bank's PAYTM credit of
+    // the same total, a few days around it; the payments become that credit's parts with name, UPI ID and mobile,
+    // so the matcher suggests each customer. dry = only the plan. A credit that already has parts is not touched.
+    if (body.action === 'paytm_import') {
+      const pays: any[] = Array.isArray(body.payments) ? body.payments : [];
+      if (!pays.length) return NextResponse.json({ error: 'फाइल में कोई सफल भुगतान नहीं मिला' }, { status: 400 });
+      const addDays = (iso: string, n: number) => new Date(Date.parse(iso) + n * 86400000).toISOString().slice(0, 10);
+      const groups = new Map<string, { key: string; payments: any[]; sum: number; from: string; to: string; anchor: string }>();
+      for (const p of pays) {
+        const k = p.settle ? `S:${p.settle}` : p.settle_date ? `D:${p.settle_date}` : `T:${p.date}`;
+        const g = groups.get(k) || { key: k, payments: [] as any[], sum: 0, from: p.date, to: p.date, anchor: p.settle_date || '' };
+        g.payments.push(p); g.sum = Math.round((g.sum + Number(p.amount)) * 100) / 100;
+        if (p.date < g.from) g.from = p.date; if (p.date > g.to) g.to = p.date;
+        if (p.settle_date) g.anchor = p.settle_date;
+        groups.set(k, g);
+      }
+      const all = await allRows('bank_credits', 'key, txn_no, credit_date, amount, payer_name, narration, parent_key, status, customer_id', 'key');
+      const paytm = all.filter((c: any) => !c.parent_key && /PAYTM/i.test(`${c.payer_name || ''} ${c.narration || ''}`));
+      const hasParts = new Set(all.filter((c: any) => c.parent_key).map((c: any) => c.parent_key));
+      const used = new Set<string>();
+      const matched: any[] = [];
+      const skipped: any[] = [];
+      const unmatched: any[] = [];
+      for (const g of Array.from(groups.values()).sort((a, b) => a.to.localeCompare(b.to))) {
+        const start = g.anchor || g.to, end = addDays(g.anchor || g.to, 4);
+        const fit = paytm.filter((c: any) => !used.has(c.key) && Math.abs(Number(c.amount) - g.sum) <= 1 && c.credit_date >= (g.anchor ? addDays(g.anchor, -1) : start) && c.credit_date <= end)
+          .sort((a: any, b: any) => Math.abs(Date.parse(a.credit_date) - Date.parse(start)) - Math.abs(Date.parse(b.credit_date) - Date.parse(start)));
+        const c = fit[0];
+        if (!c) { unmatched.push({ from: g.from, to: g.to, settle: g.key.slice(2), sum: g.sum, count: g.payments.length }); continue; }
+        used.add(c.key);
+        if (hasParts.has(c.key)) { skipped.push({ key: c.key, credit_date: c.credit_date, amount: Number(c.amount), reason: 'इसमें पहले से हिस्से बने हैं' }); continue; }
+        if (c.status === 'ok' || c.status === 'out') { skipped.push({ key: c.key, credit_date: c.credit_date, amount: Number(c.amount), reason: c.status === 'out' ? 'डेटाबेस से बाहर लिखा है' : 'पूरी जमा एक ग्राहक को दी है — पहले ↺ करें' }); continue; }
+        matched.push({ key: c.key, credit_date: c.credit_date, amount: Number(c.amount), count: g.payments.length, payments: g.payments, txn_no: c.txn_no });
+      }
+      if (body.dry) return NextResponse.json({ ok: true, matched: matched.map(({ payments, ...m }) => m), skipped, unmatched, read: pays.length });
+      const now = new Date().toISOString();
+      const parts: any[] = [];
+      for (const m of matched) m.payments.forEach((p: any, i: number) => parts.push({
+        key: `${m.key}-${i + 1}`, txn_no: m.txn_no, credit_date: m.credit_date, amount: Number(p.amount),
+        narration: `PAYTM ${p.ref || ''} ${p.date}`.trim(), payer_name: (p.name || 'PAYTM').slice(0, 60), payer_vpa: p.vpa || null,
+        payer_mobile: p.mobile || null, phonepe_name: p.name || null, parent_key: m.key, customer_id: null, status: '',
+        updated_by: `${user} (Paytm फाइल)`, created_at: now, updated_at: now
+      }));
+      for (let i = 0; i < parts.length; i += 500) {
+        const { error } = await db.from('bank_credits').insert(parts.slice(i, i + 500));
+        if (error) throw new Error(error.message);
+      }
+      return NextResponse.json({ ok: true, credits: matched.length, parts: parts.length, skipped, unmatched });
+    }
+
     // One credit shared by several customers (Paytm, a family paying together): a part with its own amount and
     // customer, key "<credit>-1", "-2"... The credit keeps the rest. Parts can not be more than the credit.
     if (body.action === 'split') {
