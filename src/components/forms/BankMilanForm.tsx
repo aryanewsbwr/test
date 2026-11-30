@@ -41,7 +41,9 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
   const [pending, setPending] = useState(0);
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
+  const [typed, setTyped] = useState('');
   const [filter, setFilter] = useState('');
+  useEffect(() => { const t = setTimeout(() => setFilter(typed), 250); return () => clearTimeout(t); }, [typed]);
   const [day, setDay] = useState('');
   const [agents, setAgents] = useState<{ collect_id: number; name: string }[]>([]);
   const [all, setAll] = useState<CachedCustomer[] | null>(null);
@@ -301,17 +303,25 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
       : show === 'pending' ? r.status === ''
       : show === 'norec' ? r.status === 'ok' && !r.receipt_no
       : r.status === show), [rows, show]);
+  // Region number and name of a customer, for the cards
+  const regionName = useMemo(() => { const m = new Map((all || []).map(c => [c.customer_id, c.region])); return (id: number) => m.get(id) || ''; }, [all]);
   const english = useMemo(() => new Map((all || []).map(c => [c.customer_id, c.name_eng])), [all]);
+  // Each credit's search text, made once (not again on every key press)
+  const searchText = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const r of rows) m.set(r.key, [r.payer_name, r.phonepe_name, r.payer_vpa, r.payer_mobile, r.key, r.txn_no, r.narration, r.customer_id, r.suggest_id,
+      r.customer_name, r.suggest_name, english.get(Number(r.customer_id)), english.get(Number(r.suggest_id)), r.receipt_no, r.hawker, r.amount, r.note]
+      .map(v => String(v ?? '')).join(' ').toLowerCase());
+    return m;
+  }, [rows, english]);
   const shown = useMemo(() => {
     const q = filter.trim().toLowerCase();
     if (!q) return byStatus;
-    const hit = (r: any) => [r.payer_name, r.phonepe_name, r.payer_vpa, r.payer_mobile, r.key, r.txn_no, r.narration, r.customer_id, r.suggest_id,
-      r.customer_name, r.suggest_name, english.get(Number(r.customer_id)), english.get(Number(r.suggest_id)), r.receipt_no, r.hawker, r.amount, r.note]
-      .some(v => String(v ?? '').toLowerCase().includes(q));
-    // A split part found brings its credit along, and the other way round
-    const found = new Set(rows.filter(hit).map(r => r.key));
-    return rows.filter(r => found.has(r.key) || (r.parent_key && found.has(r.parent_key)) || rows.some(p => p.parent_key === r.key && found.has(p.key)));
-  }, [rows, byStatus, filter, english]);
+    const found = new Set<string>();
+    for (const r of rows) if (searchText.get(r.key)?.includes(q)) { found.add(r.key); if (r.parent_key) found.add(r.parent_key); }
+    // A credit found brings its split parts along
+    return rows.filter(r => found.has(r.key) || (r.parent_key && found.has(r.parent_key)));
+  }, [rows, byStatus, filter, searchText]);
   const total = shown.reduce((s, r) => s + (r.parent_key ? 0 : r.amount), 0);
   const days = useMemo(() => {
     const m = new Map<string, number>();
@@ -357,7 +367,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
           <DateInput value={from} onValue={v => setFrom(v)} className="px-1 border border-[#7F9DB9] bg-white" />
           <span>से</span>
           <DateInput value={to} onValue={v => setTo(v)} className="px-1 border border-[#7F9DB9] bg-white" />
-          <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="खोजें (सब जमा में): नाम हिंदी/English, ग्राहक नं., UPI ID, मोबाइल, UTR, राशि, रसीद नं..." className="flex-1 min-w-[160px] px-1.5 py-0.5 border border-[#7F9DB9] bg-white" />
+          <input value={typed} onChange={e => setTyped(e.target.value)} placeholder="खोजें (सब जमा में): नाम हिंदी/English, ग्राहक नं., UPI ID, मोबाइल, UTR, राशि, रसीद नं..." className="flex-1 min-w-[160px] px-1.5 py-0.5 border border-[#7F9DB9] bg-white" />
           <button onClick={() => load()} className="px-2 py-1 border border-[#808080] bg-white font-bold cursor-pointer">↻</button>
           <label title="UPI रसीद कौन बनाता है — सिर्फ़ एक तरफ़ से" className="flex items-center gap-1 px-1.5 py-0.5 border border-[#808080] bg-white font-bold">
             UPI रसीद:
@@ -393,7 +403,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
           <div className="flex-1 min-h-0 overflow-auto bg-slate-50 border border-[#808080]">
             <div ref={sheetRef}>
               <div className="px-2 py-1 font-bold text-[13px] text-black bg-white border-b">बैंक जमा: {day ? dmy(day) : `${dmy(from)} से ${dmy(to)}`} — {dayRows.filter(r => !r.parent_key).length} जमा, {rupees(dayTotal)}</div>
-              <BankMilanCards rows={dayRows} loading={loading} all={all} hawkerOptions={hawkerOptions} patch={patch} split={split} unsplit={unsplit}
+              <BankMilanCards key={`${from}|${to}|${show}|${filter}|${day}`} rows={dayRows} loading={loading} all={all} regionName={regionName} hawkerOptions={hawkerOptions} patch={patch} split={split} unsplit={unsplit}
                 receiptsOn={UPI_RECEIPTS_ON} ticked={ticked} toggleTick={(k, on) => setTicked(t => { const n = new Set(t); if (on) n.add(k); else n.delete(k); return n; })} />
             </div>
           </div>

@@ -69,8 +69,11 @@ export default function BankMilanCards(props: {
   receiptsOn: boolean;
   ticked: Set<string>;
   toggleTick: (key: string, on: boolean) => void;
+  regionName?: (customerId: number) => string;
 }) {
-  const { rows, loading, all, hawkerOptions, patch, split, unsplit, receiptsOn, ticked, toggleTick } = props;
+  const { rows, loading, all, hawkerOptions, patch, split, unsplit, receiptsOn, ticked, toggleTick, regionName } = props;
+  // 100 cards at a time: a long list is drawn in steps so the screen stays quick
+  const [limit, setLimit] = useState(100);
   const [picking, setPicking] = useState<string | null>(null);
   const [splitting, setSplitting] = useState<{ key: string; amount: string; cid: CachedCustomer | null } | null>(null);
   const byId = React.useMemo(() => new Map((all || []).map(c => [c.customer_id, c])), [all]);
@@ -113,6 +116,11 @@ export default function BankMilanCards(props: {
               {r.payer_mobile && <span>📱 {r.payer_mobile}</span>}
               {r.payer_vpa && <span className="font-mono">{r.payer_vpa}</span>}
               <span>UTR {String(r.key).replace(/-\d+$/, '').slice(-6)}</span>
+              {(() => {
+                const who = Number(r.status === 'ok' ? r.customer_id : r.suggest_id);
+                const name = who && regionName ? regionName(who) : '';
+                return r.region_id || name ? <span className="px-1.5 rounded bg-sky-100 text-sky-900 font-bold">Region {r.region_id || ''} {name}</span> : null;
+              })()}
             </div>
           </div>
           <div className="text-right shrink-0">
@@ -218,5 +226,14 @@ export default function BankMilanCards(props: {
     );
   };
 
-  return <div className="p-2 bg-slate-50">{top.map(r => card(r))}</div>;
+  return (
+    <div className="p-2 bg-slate-50">
+      {top.slice(0, limit).map(r => card(r))}
+      {top.length > limit && (
+        <button onClick={() => setLimit(l => l + 100)} className="w-full py-2 mb-2 border border-blue-400 rounded bg-white text-blue-800 font-bold cursor-pointer hover:bg-blue-50">
+          और 100 दिखाएँ (अभी {limit} दिख रही हैं, कुल {top.length})
+        </button>
+      )}
+    </div>
+  );
 }
