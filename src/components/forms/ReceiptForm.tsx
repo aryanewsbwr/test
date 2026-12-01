@@ -1,4 +1,5 @@
 'use client';
+import { expandRows } from '@/lib/compactRows';
 import { isClosedCustomer, wantsClosed } from '@/lib/closedCustomer';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -351,10 +352,11 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       .catch(() => {});
 
     // Load every customer (24,000+) from the database for search as you type
-    fetch('/api/customers?all=true')
+    fetch('/api/customers?all=true&compact=1')
       .then(res => res.json())
       .then(data => {
-        if (data?.customers) setAllCustomers(data.customers);
+        const list = expandRows(data);
+        if (list.length) setAllCustomers(list);
       })
       .catch(() => {});
 

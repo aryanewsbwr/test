@@ -1,4 +1,5 @@
 'use client';
+import { expandRows } from '@/lib/compactRows';
 
 import { fySuffix } from '@/lib/financialYear';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -58,7 +59,7 @@ export default function HawkerMobilePortal({ user, onLogout, onSwitchToDesktop }
     setIsLoading(true);
     try {
       const [cRes, pRes, hRes, rRes] = await Promise.all([
-        fetch(`/api/customers?all=true`),
+        fetch(`/api/customers?all=true&compact=1`),
         fetch(`/api/publications?with_rates=false&open=1`),
         fetch(`/api/hawkers`),
         fetch(`/api/receipts?limit=200`)
@@ -66,7 +67,7 @@ export default function HawkerMobilePortal({ user, onLogout, onSwitchToDesktop }
 
       if (cRes.ok) {
         const cData = await cRes.json();
-        setCustomers(cData.customers || []);
+        setCustomers(expandRows(cData));
       }
       if (pRes.ok) {
         const pData = await pRes.json();

@@ -1,4 +1,5 @@
 'use client';
+import { expandRows } from './compactRows';
 import { isClosedCustomer, wantsClosed } from './closedCustomer';
 
 // Every customer (number, names, phone), loaded once per browser session, so a customer search can
@@ -10,12 +11,12 @@ let loading: Promise<CachedCustomer[]> | null = null;
 export function allCustomers(): Promise<CachedCustomer[]> {
   if (!loading) {
     loading = Promise.all([
-      fetch('/api/customers?all=true').then(r => r.json()),
+      fetch('/api/customers?all=true&compact=1').then(r => r.json()),
       fetch('/api/regions?all=1').then(r => r.json()).catch(() => ({ regions: [] }))
     ])
       .then(([d, rg]) => {
         const regions = new Map<number, string>((rg.regions || []).map((r: any) => [Number(r.region_id), String(r.region_name || '').trim()]));
-        return (d.customers || []).map((c: any) => ({
+        return expandRows(d).map((c: any) => ({
           customer_id: Number(c.customer_id), name_eng: String(c.name_eng || ''), name_hindi: String(c.name_hindi || ''), phone: String(c.phone || ''),
           region: regions.get(Number(c.region_id)) || ''
         }));

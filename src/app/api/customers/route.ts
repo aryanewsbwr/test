@@ -1,3 +1,4 @@
+import { compactRows } from '@/lib/compactRows';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { cleanOrTransliterateHindi, storedHindiName } from '@/lib/transliteration';
@@ -45,6 +46,11 @@ export async function GET(request: NextRequest) {
           name_hindi: cleanOrTransliterateHindi(storedHindiName(c), name_eng)
         };
       });
+      // compact=1: column names once and plain rows, a much smaller download
+      if (searchParams.get('compact') === '1') {
+        const cols = ['customer_id', 'name_eng', 'add1', 'add2', 'hindi_add', 'phone', 'priority', 'region_id', 'cbal', 'dueamount', 'due_amount', 'govt_supply', 'name_hindi'];
+        return NextResponse.json({ source: 'supabase', total: customers.length, ...compactRows(customers, cols) });
+      }
       return NextResponse.json({ source: 'supabase', total: customers.length, customers });
     }
 

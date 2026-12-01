@@ -36,7 +36,7 @@ interface CacheData {
 // The row count comes first so the pages are read several at a time instead of one after another.
 async function fetchAllFromSupabase(table: string, order: string[], columns = '*'): Promise<any[]> {
   const PAGE_SIZE = 1000;
-  const AT_ONCE = 8;
+  const AT_ONCE = 16;
   const { count, error: countError } = await supabase.from(table).select(order[0], { count: 'exact', head: true });
   if (countError) throw new Error(`Could not read ${table}: ${countError.message}`);
   const page = async (from: number) => {
