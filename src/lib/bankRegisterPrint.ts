@@ -65,6 +65,31 @@ function dataRow(r: RegisterRow, h: number) {
 }
 const bandRow = (iso: string) => `<tr class="band" style="height:${BAND}mm"><td colspan="8">${dmy(iso)}</td></tr>`;
 
+// The bank statement's own order (date, then Txn No letter, then the number, largest first)
+const txnOf = (r: RegisterRow) => { const m = /^([A-Z]*)(\d+)/.exec(String(r.txn_no || '')); return m ? [m[1], Number(m[2])] as const : ['~', 0] as const; };
+const bankOrder = (a: RegisterRow, b: RegisterRow) =>
+  a.credit_date.localeCompare(b.credit_date) || txnOf(a)[0].localeCompare(txnOf(b)[0]) || txnOf(b)[1] - txnOf(a)[1] || String(a.key).localeCompare(String(b.key));
+
+/**
+ * Only the credits that come AFTER the one with this UTR (as the sheet shows it: the last 6 digits, the
+ * full UTR, or the Txn No), in the bank's order; a credit's split parts go with it. Error text if the UTR
+ * is not found, or fits more than one credit.
+ */
+export function afterUtr<T extends RegisterRow>(rows: T[], typed: string): { rows: T[]; error?: string; from?: T } {
+  const u = String(typed || '').trim().toUpperCase();
+  if (!u) return { rows };
+  const top = rows.filter(r => !r.parent_key || !rows.some(x => x.key === r.parent_key)).sort(bankOrder);
+  const hits = top.filter(r => {
+    const base = String(r.key).replace(/-\d+$/, '').toUpperCase();
+    return utrOf(r).toUpperCase() === u || base === u || (u.length >= 6 && base.endsWith(u)) || String(r.txn_no || '').toUpperCase() === u;
+  });
+  if (!hits.length) return { rows: [], error: `UTR ${typed} इन तारीखों में नहीं मिला` };
+  if (hits.length > 1) return { rows: [], error: `UTR ${typed} ${hits.length} जमा से मिलता है — पूरा UTR लिखें` };
+  const after = new Set(top.slice(top.indexOf(hits[0]) + 1).map(r => r.key));
+  const ownerOf = (r: T) => (r.parent_key && rows.some(x => x.key === r.parent_key) ? r.parent_key : r.key);
+  return { rows: rows.filter(r => after.has(ownerOf(r))), from: hits[0] };
+}
+
 // Credits grouped by day; a split part follows its own credit
 function byDay(rows: RegisterRow[], newestFirst: boolean, order: SheetOrder = 'old', paytmLines = false) {
   const parts = new Map<string, RegisterRow[]>();

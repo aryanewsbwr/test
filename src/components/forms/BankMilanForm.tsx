@@ -5,7 +5,7 @@ import { readPackage, packageTotals } from '@/lib/bankMilanPackage';
 import { useWindowActive } from '@/components/MdiWindow';
 import { allCustomers, CachedCustomer, searchCustomers } from '@/lib/customerCache';
 import { HAWKER_CODES, parseCsv, parsePhonePeStatement, parsePnbStatement, parsePaytmStatement } from '@/lib/bankMilan';
-import { printRegister, SHEET_ORDERS, type SheetOrder } from '@/lib/bankRegisterPrint';
+import { afterUtr, printRegister, SHEET_ORDERS, type SheetOrder } from '@/lib/bankRegisterPrint';
 import { nameReceiptHtml, pendingCheckHtml, printHtml, openHtml } from '@/lib/bankPendingPrint';
 import { regionsHtml } from '@/lib/bankRegions';
 import { doubleHtml } from '@/lib/bankDouble';
@@ -131,19 +131,30 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
 
   // बैंक जमा रजिस्टर (his layout): the day sheet for the chosen date (or the date range), or the full book
   // from 27-10-2026. All credits of those dates are printed, whatever the list above is filtered to.
-  const printBook = async (mode: 'day' | 'book') => {
-    const a = mode === 'book' ? '2026-10-27' : (day || from);
-    const b = mode === 'book' ? isoDay(new Date()) : (day || to);
+  const printBook = async (mode: 'day' | 'book', range?: { from: string; to: string; utr: string }) => {
+    const a = mode === 'book' ? '2026-10-27' : (range?.from || day || from);
+    const b = mode === 'book' ? isoDay(new Date()) : (range?.to || day || to);
     setMsg({ text: 'रजिस्टर बन रहा है...' });
     try {
       const res = await fetch(`/api/bank-milan?from=${a}&to=${b}&show=all`, { cache: 'no-store' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'लोड नहीं हुआ');
-      if (!(data.rows || []).length) throw new Error('इन तारीखों में कोई जमा नहीं');
+      let list = data.rows || [];
+      if (!list.length) throw new Error('इन तारीखों में कोई जमा नहीं');
+      // Only the credits after the UTR written last on the paper sheet
+      if (range?.utr) {
+        const cut = afterUtr(list, range.utr);
+        if (cut.error) throw new Error(cut.error);
+        if (!cut.rows.length) throw new Error(`UTR ${range.utr} के बाद इन तारीखों में कोई जमा नहीं`);
+        list = cut.rows;
+      }
       setMsg(null);
-      printRegister(data.rows, mode, mode === 'day' ? sheetOrder : 'old');
+      setDayOpts(null);
+      printRegister(list, mode, mode === 'day' ? sheetOrder : 'old');
     } catch (err: any) { setMsg({ text: err.message, error: true }); }
   };
+  // दिन की शीट: its date range and "after this UTR", asked before printing
+  const [dayOpts, setDayOpts] = useState<{ from: string; to: string; utr: string } | null>(null);
 
   // Pending lists in his layout, for every date from 27-10 (or only the date chosen above)
   const printList = async (kind: 'naam' | 'jaanch') => {
@@ -397,8 +408,6 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
           <DateInput value={from} onValue={v => setFrom(v)} className="px-1 border border-[#7F9DB9] bg-white" />
           <span>से</span>
           <DateInput value={to} onValue={v => setTo(v)} className="px-1 border border-[#7F9DB9] bg-white" />
-          <input value={typed} onChange={e => setTyped(e.target.value)} placeholder="खोजें (सब जमा में): नाम हिंदी/English, ग्राहक नं., UPI ID, मोबाइल, UTR, राशि, रसीद नं..." className="flex-1 min-w-[160px] px-1.5 py-0.5 border border-[#7F9DB9] bg-white" />
-          <button onClick={() => load()} className="px-2 py-1 border border-[#808080] bg-white font-bold cursor-pointer">↻</button>
           <label title="UPI रसीद कौन बनाता है — सिर्फ़ एक तरफ़ से" className="flex items-center gap-1 px-1.5 py-0.5 border border-[#808080] bg-white font-bold">
             UPI रसीद:
             <select value={receiptSide.value} disabled={!receiptSide.ready} onChange={e => switchSide(e.target.value as any)} className={`font-bold ${UPI_RECEIPTS_ON ? 'text-emerald-800' : 'text-slate-700'}`}>
@@ -406,10 +415,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
               <option value="app">App (वेबसाइट)</option>
             </select>
           </label>
-          <select value={sheetOrder} onChange={e => setSheetOrder(e.target.value as SheetOrder)} title="दिन की शीट किस क्रम में छपे" className="px-1 py-1 border border-[#0A246A] bg-white font-bold text-[#0A246A]">
-            {SHEET_ORDERS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-          </select>
-          <button onClick={() => printBook('day')} title="चुनी तारीख (या ऊपर की तारीखों) की सभी जमा — 1 A4 पेज, पुरानी पहले, नीचे खाली लाइनें" className="px-2 py-1 bg-[#0A246A] text-white font-bold cursor-pointer">🖨 दिन की शीट</button>
+          <button onClick={() => setDayOpts({ from: day || from, to: day || to, utr: '' })} title="तारीखें, क्रम और (चाहें तो) किस UTR के बाद से — चुनकर छापें" className="px-2 py-1 bg-[#0A246A] text-white font-bold cursor-pointer">🖨 दिन की शीट</button>
           <button onClick={() => printBook('book')} title="27-10 से आज तक की सब जमा — नई पहले, पेज जोड़ी में (दोनों तरफ़ छपाई)" className="px-2 py-1 bg-[#1F4E78] text-white font-bold cursor-pointer">📒 पूरा रजिस्टर</button>
           <button onClick={() => printList('naam')} title="जिनका ग्राहक या रसीद नं. बाकी है — पूरा बैंक विवरण, नई तारीख पहले (A4 आड़ा)" className="px-2 py-1 bg-[#7A3B00] text-white font-bold cursor-pointer">📋 नाम / रसीद बाकी</button>
           <button onClick={() => printList('jaanch')} title="जिनका ग्राहक अभी तय नहीं — पुरानी तारीख पहले, लिखने के लिए खाली खाने (A4 आड़ा)" className="px-2 py-1 bg-[#7A3B00] text-white font-bold cursor-pointer">📋 बाकी जाँच</button>
@@ -421,6 +427,29 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
             <input type="file" multiple accept=".csv,.jsonl,text/csv" className="hidden" onChange={e => { const fs = Array.from(e.target.files || []); e.target.value = ''; if (fs.length) importPackage(fs); }} />
           </label>
         </div>
+
+        {/* Search on its own line, always in the same place */}
+        <div className="flex items-center gap-2 shrink-0">
+          <input value={typed} onChange={e => setTyped(e.target.value)} placeholder="खोजें (सब जमा में): नाम हिंदी/English, ग्राहक नं., UPI ID, मोबाइल, UTR, राशि, रसीद नं..." className="flex-1 min-w-[160px] px-1.5 py-1 border border-[#7F9DB9] bg-white" />
+          <button onClick={() => load()} title="फिर से लोड करें" className="px-2 py-1 border border-[#808080] bg-white font-bold cursor-pointer">↻</button>
+        </div>
+
+        {dayOpts && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0 px-2 py-1.5 bg-blue-50 border border-[#0A246A]">
+            <b className="text-[#0A246A]">🖨 दिन की शीट:</b>
+            <span className="font-bold">तारीख</span>
+            <DateInput value={dayOpts.from} onValue={v => setDayOpts(o => (o ? { ...o, from: v } : o))} className="px-1 border border-[#7F9DB9] bg-white" />
+            <span>से</span>
+            <DateInput value={dayOpts.to} onValue={v => setDayOpts(o => (o ? { ...o, to: v } : o))} className="px-1 border border-[#7F9DB9] bg-white" />
+            <span className="font-bold ml-2">UTR के बाद</span>
+            <input value={dayOpts.utr} onChange={e => setDayOpts(o => (o ? { ...o, utr: e.target.value.trim() } : o))} placeholder="खाली = सब" title="शीट पर लिखा आखिरी UTR (आखिरी 6 अंक या पूरा) — उसके बाद की जमा ही छपेंगी" className="w-32 px-1.5 py-0.5 border border-[#7F9DB9] bg-white font-mono" />
+            <select value={sheetOrder} onChange={e => setSheetOrder(e.target.value as SheetOrder)} title="किस क्रम में छपे" className="px-1 py-0.5 border border-[#0A246A] bg-white font-bold text-[#0A246A]">
+              {SHEET_ORDERS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+            </select>
+            <button onClick={() => { if (!dayOpts.from || !dayOpts.to) { setMsg({ text: 'तारीखें भरें', error: true }); return; } printBook('day', dayOpts); }} className="px-3 py-1 bg-[#0A246A] text-white font-bold cursor-pointer">छापें</button>
+            <button onClick={() => setDayOpts(null)} className="px-2 py-1 border border-slate-400 bg-white cursor-pointer">बंद</button>
+          </div>
+        )}
 
         {msg && <div className={`px-2 py-1 border font-bold shrink-0 break-words max-h-28 overflow-auto ${msg.error ? 'bg-red-50 border-red-400 text-red-800' : 'bg-emerald-50 border-emerald-400 text-emerald-900'}`}>{msg.text}</div>}
         {UPI_RECEIPTS_ON && ticked.size > 0 && (
