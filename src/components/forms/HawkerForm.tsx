@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useWindowActive } from '@/components/MdiWindow';
 import { Hawker, Region } from '@/lib/types';
 
@@ -26,6 +26,13 @@ export default function HawkerForm({ isOpen = true, onClose, hawkers = [], regio
   const [priority, setPriority] = useState('');
   const [areaHindi, setAreaHindi] = useState('');
   const [allottedRegions, setAllottedRegions] = useState<number[]>([]);
+  // The loaded hawker's regions come first in the list (kept in place while ticking, so nothing jumps)
+  const [firstIds, setFirstIds] = useState<number[]>([]);
+  useEffect(() => { setFirstIds(allottedRegions); }, [selectedHawkerId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const orderedRegions = useMemo(() => {
+    const first = new Set(firstIds);
+    return [...regionList.filter(r => first.has(r.region_id)), ...regionList.filter(r => !first.has(r.region_id))];
+  }, [regionList, firstIds]);
   
   const [isFindOpen, setIsFindOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -365,11 +372,13 @@ export default function HawkerForm({ isOpen = true, onClose, hawkers = [], regio
           <div className="sm:col-span-4 border border-t-[#808080] border-l-[#808080] border-r-white border-b-white bg-white shadow-inner flex flex-col h-[180px]">
             <div className="d2-title bg-[#ECE9D8] border-b border-[#808080] px-2 py-1 font-bold text-[11px] text-slate-800 flex justify-between items-center shrink-0">
               <span className="font-bold text-black">Region Allotment</span>
-              <span className="text-[10px] text-[#000080]">({allottedRegions.length} checked)</span>
+              <span className="text-[10px] text-[#000080] truncate ml-2" title={regionList.filter(r => allottedRegions.includes(r.region_id)).map(r => r.region_name).join(', ')}>
+                ({allottedRegions.length} checked{allottedRegions.length ? ': ' + regionList.filter(r => allottedRegions.includes(r.region_id)).map(r => r.region_name).join(', ') : ''})
+              </span>
             </div>
             
             <div className="p-1 overflow-y-auto flex-1 space-y-1">
-              {regionList.map((reg) => {
+              {orderedRegions.map((reg) => {
                 const isChecked = allottedRegions.includes(reg.region_id);
                 return (
                   <label 
