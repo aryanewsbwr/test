@@ -8,16 +8,15 @@ import { oldMonth } from './oldSoftwareExport';
 import { supabaseAdmin as db } from './supabaseAdmin';
 import { fySuffix } from './financialYear';
 import { monthName } from './mobile';
+import { receiptDay } from './bankDouble';
 
 const UPI_FROM = 60001, UPI_TO = 60600;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const FY = ['april', 'may', 'june', 'july', 'aug', 'sep', 'oct', 'nov', 'dec', 'jan', 'feb', 'mar'];
 const fyIndex = (m: string) => { const t = String(m || '').toLowerCase().trim(); return t === 'dues' ? -1 : FY.findIndex(x => t.startsWith(x)); };
 const dmySlash = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
-const dayOf = (x: any, recpDate: string) => {
-  const m = String(x?.mal_recp_dt || recpDate || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
-};
+// The receipt's day as yyyy-mm-dd: website rows say 30/11/2026, rows from the old software's backup 2026-11-30
+const dayOf = (x: any, recpDate: string) => receiptDay(x, recpDate);
 
 // ---- the switch: who makes UPI receipts
 export async function receiptSetting(): Promise<{ value: 'claude' | 'app'; ready: boolean; set_by?: string; set_at?: string }> {

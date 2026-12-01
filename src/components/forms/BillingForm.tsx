@@ -136,7 +136,7 @@ export default function BillingForm({ onClose, periodMonth, periodStartYear, onP
       return;
     }
     try {
-      const res = await fetch(`/api/customers?search=${encodeURIComponent(q)}&limit=15`);
+      const res = await fetch(`/api/customers?search=${encodeURIComponent(q)}&limit=15&open=1`);
       const data = await res.json();
       setCustSuggestions(data.customers || []);
       setHighlightedCust(0);

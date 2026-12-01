@@ -182,7 +182,7 @@ export default function DiscontinueForm({
       setIsSearchingCust(true);
       try {
         const regionParam = regId && regId !== 'all' ? `&region_id=${regId}` : '';
-        const res = await fetch(`/api/customers?search=${encodeURIComponent(val.trim())}&limit=20${regionParam}`);
+        const res = await fetch(`/api/customers?search=${encodeURIComponent(val.trim())}&limit=20${regionParam}&open=1`);
         if (res.ok) {
           const data = await res.json();
           setCustSuggestions(data.customers || []);

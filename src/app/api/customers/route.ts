@@ -4,6 +4,7 @@ import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { cleanOrTransliterateHindi, storedHindiName } from '@/lib/transliteration';
 import { nextId } from '@/lib/publicationsData';
 import { currentUser, refuseWithout } from '@/lib/auth';
+import { isClosedCustomer, wantsClosed } from '@/lib/closedCustomer';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +17,8 @@ export async function GET(request: NextRequest) {
     const regionId = searchParams.get('region_id');
     const order = (searchParams.get('order') || (search ? 'asc' : 'desc')).toLowerCase();
     const isAscending = order === 'asc';
+    // Pick lists (open=1) leave closed Z customers out, unless a number or z... is typed; a few extra rows are read to make up for them
+    const openOnly = searchParams.get('open') === '1' && !!search && !wantsClosed(search);
 
     // Every customer, for screens that search the whole list as you type. The database
     // returns 1,000 rows per request, so this reads page by page.
@@ -74,12 +77,12 @@ export async function GET(request: NextRequest) {
       query = query.eq('region_id', parseInt(regionId, 10));
     }
 
-    query = query.order('customer_id', { ascending: isAscending }).range(from, to);
+    query = query.order('customer_id', { ascending: isAscending }).range(from, openOnly ? to + limit : to);
 
     const { data, count, error } = await query;
     if (error) throw new Error(`Could not read customers: ${error.message}`);
 
-    const decodedCustomers = (data || []).map(c => ({
+    const decodedCustomers = (data || []).filter(c => !openOnly || !isClosedCustomer(c.name_eng)).slice(0, limit).map(c => ({
       ...c,
       name_hindi: cleanOrTransliterateHindi(storedHindiName(c), c.name_eng),
       hindi_add: cleanOrTransliterateHindi(c.hindi_add, c.add1 || '')

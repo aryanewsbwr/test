@@ -481,7 +481,7 @@ export default function ReportsForm({
 
     setIsSearchingCustomers(true);
     try {
-      const res = await fetch(`/api/customers?search=${encodeURIComponent(q)}&limit=15`);
+      const res = await fetch(`/api/customers?search=${encodeURIComponent(q)}&limit=15&open=1`);
       const data = await res.json();
       const found = data?.customers || (Array.isArray(data) ? data : []);
       // A customer number typed in full puts that customer first, so Enter picks the right one
