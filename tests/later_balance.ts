@@ -2,6 +2,7 @@
 // Run: npx tsx tests/later_balance.ts
 import { customerLedger, FY_MONTH_ORDER } from '../src/lib/billingEngine';
 import { ledgerPreviousDue } from '../src/lib/billLedger';
+import { laterBalances } from '../src/lib/refreshBalances';
 
 const headers = [
   { bill_id: 5723, customer_id: 24129, due_amt: 179, month: 'Dues' },
@@ -30,5 +31,18 @@ for (const [m, want] of [['sept', -12], ['oct', -132], ['nov', -255]] as [string
 // An earlier month is never changed by it
 const aug = -ledgerPreviousDue(L.duesTotal, L.ledgerBills, L.ledgerReceipts, FY_MONTH_ORDER['aug']);
 if (aug === -12) console.log('ok   aug stays -12'); else { failed++; console.error('FAIL aug', aug); }
+// A receipt made later for August (UPI 50316, ₹353): Sept, Oct, Nov bills worked out again (refreshBalances)
+{
+  const withUpi = [...receipts, rec(50316, 'Aug', 353)];
+  const changes = laterBalances(24129, headers, bills, withUpi, FY_MONTH_ORDER['aug']);
+  const got = changes.map(c => `${c.month}:${c.from}->${c.to}`).join(' ');
+  const want = 'Nov:108->98 Sept:108->341 Oct:-12->221';
+  if (got === want) console.log('ok   receipt for Aug moves later bills:', got); else { failed++; console.error('FAIL refresh', got, 'want', want); }
+  const none = laterBalances(24129, headers, bills, withUpi, FY_MONTH_ORDER['nov']);
+  if (none.length === 0) console.log('ok   receipt for the latest month changes no bill'); else { failed++; console.error('FAIL latest month', none); }
+  // A receipt for the Dues month reaches April too
+  const fromDues = laterBalances(24129, headers, bills, [...withUpi, rec(1, 'Dues', 10)], FY_MONTH_ORDER['dues']);
+  if (fromDues.some(c => c.month === 'April')) console.log('ok   Dues receipt reaches April'); else { failed++; console.error('FAIL Dues receipt does not reach April', fromDues); }
+}
 if (failed) { console.error(`${failed} check(s) failed`); process.exit(1); }
 console.log('later balance: all checks passed');

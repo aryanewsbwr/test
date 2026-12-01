@@ -5,12 +5,32 @@ import { fySuffix } from '@/lib/financialYear';
 import { matchCredit, confirmedVpaMap } from '@/lib/bankMilanMatch';
 import { buildDouble, receiptDay, SINCE } from '@/lib/bankDouble';
 import { buildCheck } from '@/lib/bankCheck';
+import { refreshBalances } from '@/lib/refreshBalances';
 import { checkForReceipts, makeReceiptBatch, nextUpiNumbers, receiptSetting, setReceiptSetting, undoBatch } from '@/lib/bankReceipts';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
 
 const db = supabaseAdmin;
+
+// Receipts for an earlier month: later bills' Balance worked out again, one customer at a time
+async function refreshAfterReceipts(list: { customer_id: any; month: any }[]): Promise<string> {
+  const byCustomer = new Map<number, any[]>();
+  for (const r of list) if (Number(r.customer_id)) byCustomer.set(Number(r.customer_id), [...(byCustomer.get(Number(r.customer_id)) || []), r.month]);
+  // Receipts changed: matching and checks read them fresh
+  receiptCache = null;
+  doubleCache = null;
+  const notes: string[] = [];
+  for (const [cid, months] of Array.from(byCustomer)) {
+    try {
+      const changes = await refreshBalances(db, fySuffix(), cid, months);
+      if (changes.length) notes.push(`#${cid} ${changes.map(c => `${c.month} ${c.from}→${c.to}`).join(', ')}`);
+    } catch (err: any) {
+      notes.push(`#${cid}: Balance नहीं बदला (${err.message})`);
+    }
+  }
+  return notes.join('; ');
+}
 const tenDigits = (text: any) => Array.from(String(text ?? '').matchAll(/(?<!\d)(?:\+?91[\s-]?|0)?([6-9]\d{9})(?!\d)/g), m => m[1]);
 
 async function allRows(table: string, columns: string, order: string) {
@@ -43,7 +63,7 @@ async function customers() {
 // Kept for 5 minutes, so each look at the screen does not read them again (the free plan's data limit)
 let receiptCache: { at: number; rows: any[] } | null = null;
 async function recentReceipts() {
-  if (receiptCache && Date.now() - receiptCache.at < 5 * 60 * 1000) return receiptCache.rows;
+  if (receiptCache && Date.now() - receiptCache.at < 60 * 1000) return receiptCache.rows;
   const rows = await readRecentReceipts();
   receiptCache = { at: Date.now(), rows };
   return rows;
@@ -529,13 +549,16 @@ export async function POST(req: NextRequest) {
       if (setting.value !== 'app') return NextResponse.json({ error: 'UPI रसीद अभी हिमांशु बनाते हैं (Claude) — वेबसाइट से तभी बनेगी जब सेटिंग "App" हो' }, { status: 403 });
       const { data: credits } = await db.from('bank_credits').select('key, payer_name').in('key', keys);
       const result = await makeReceiptBatch(rows, user, new Map((credits || []).map((c: any) => [c.key, c])));
-      return NextResponse.json({ ok: true, batch: result.batch, made: result.made, held: rows.filter(r => r.state !== 'ok') });
+      const balanceNote = await refreshAfterReceipts(rows.filter(r => r.state === 'ok').map(r => ({ customer_id: r.customer_id, month: r.month })));
+      return NextResponse.json({ ok: true, batch: result.batch, made: result.made, held: rows.filter(r => r.state !== 'ok'), balance_note: balanceNote });
     }
     if (body.action === 'undo_receipts') {
       const allowed = await refuseWithout(req, 'can_manage_users');
       if (allowed) return allowed;
+      const { data: undoing } = await db.from('upi_receipt_log').select('customer_id, month').eq('batch_id', String(body.batch || '')).is('undone_at', null);
       const n = await undoBatch(String(body.batch || ''), user);
-      return NextResponse.json({ ok: true, undone: n });
+      const balanceNote = await refreshAfterReceipts(undoing || []);
+      return NextResponse.json({ ok: true, undone: n, balance_note: balanceNote });
     }
 
     return NextResponse.json({ error: 'Unknown action' }, { status: 400 });

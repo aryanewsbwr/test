@@ -669,7 +669,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
           if (r.remarks && typeof r.remarks === 'string' && r.remarks.trim().startsWith('{')) {
             try { parsedRemarks = JSON.parse(r.remarks); } catch (e) {}
           }
-          const repId = r.receipt_id || r.Receipt_id || (r.id > 18383 ? r.id - 18383 : r.id);
+          const repId = r.receipt_id || r.Receipt_id || r.id;
           return {
             ...r,
             rep_id: repId,
@@ -952,7 +952,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       // 3. Compute proper sequential Rep. Id
       const createdId = insertedData && insertedData[0]?.id;
       const savedRepId = createdId
-        ? (createdId > 18383 ? createdId - 18383 : createdId)
+        ? createdId
         : (customerReceipts.length + 1);
 
       // Immediately append the newly saved receipt to the Right Grid
@@ -984,8 +984,9 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       setAllCustomers(prev => prev.map(c => c.customer_id === cid ? { ...c, due_amount: calculatedRemainingBal, cbal: -calculatedRemainingBal } : c));
       setTotalCustomerDue(calculatedRemainingBal);
 
+      const laterNote = await refreshLaterBalances(cid, [receiptPayload.month]);
       setMsg({ 
-        text: `Receipt #${appliedReceiptNo} applied successfully! Balance: ₹${calculatedRemainingBal.toFixed(2)}` 
+        text: `Receipt #${appliedReceiptNo} applied successfully! Balance: ₹${calculatedRemainingBal.toFixed(2)}${laterNote}` 
       });
 
       // 5. Increment System Receipt No & Manual Receipt No for the next entry
@@ -1027,7 +1028,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
 
   // Update Modal Handlers
   const populateUpdateFields = (target: any) => {
-    const repId = target.rep_id || target.receipt_id || (target.id > 18383 ? target.id - 18383 : target.id) || '';
+    const repId = target.rep_id || target.receipt_id || target.id || '';
     const bAmt = Number(target.bill_amt ?? target.Bill_amt ?? 0);
     const mRecpAmt = Number(target.mal_recp_amt ?? target.r_amt ?? target.R_amt ?? 0);
     const lAmt = Number(target.less_amt ?? target.Less_amt ?? 0);
@@ -1064,7 +1065,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
     if (!target) {
       if (selectedReceiptId) {
         target = customerReceipts.find(r => {
-          const rid = r.rep_id || r.receipt_id || (r.id > 18383 ? r.id - 18383 : r.id);
+          const rid = r.rep_id || r.receipt_id || r.id;
           return String(rid) === String(selectedReceiptId);
         });
       }
@@ -1078,7 +1079,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       return;
     }
 
-    const targetRid = target.rep_id || target.receipt_id || (target.id > 18383 ? target.id - 18383 : target.id);
+    const targetRid = target.rep_id || target.receipt_id || target.id;
     setSelectedReceiptId(targetRid);
     populateUpdateFields(target);
     setIsUpdateModalOpen(true);
@@ -1087,7 +1088,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
   const handleRepNoChange = (newRepId: string) => {
     setUpdateRepId(newRepId);
     const matched = customerReceipts.find(r => {
-      const rid = r.rep_id || r.receipt_id || (r.id > 18383 ? r.id - 18383 : r.id);
+      const rid = r.rep_id || r.receipt_id || r.id;
       return String(rid) === String(newRepId).trim();
     });
     if (matched) {
@@ -1120,6 +1121,23 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
     void mAmt; void lAmt;
     setUpdateDebit(bAmt);
     setUpdateTotalAmt(bAmt);
+  };
+
+  // A receipt for an earlier month changes the Balance of the later bills (VB6 ledger); the server works it out
+  const refreshLaterBalances = async (cid: number, months: any[]): Promise<string> => {
+    try {
+      const res = await fetch('/api/receipts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'refresh_balance', customer_id: cid, months: months.filter(Boolean) })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return ` (बाद के बिल का Balance नहीं बदला: ${json.error || res.status})`;
+      const changes: any[] = json.changes || [];
+      return changes.length ? ` बाद के बिल का Balance भी ठीक हुआ: ${changes.map(c => `${c.month} ${c.from} → ${c.to}`).join(', ')}` : '';
+    } catch (err: any) {
+      return ` (बाद के बिल का Balance नहीं बदला: ${err?.message || err})`;
+    }
   };
 
   const handleSaveUpdate = async () => {
@@ -1171,7 +1189,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       if (!updatedRows || updatedRows.length === 0) throw new Error('Receipt was not found, so nothing was changed.');
 
       setCustomerReceipts(prev => prev.map(r => {
-        const rid = r.rep_id || r.receipt_id || (r.id > 18383 ? r.id - 18383 : r.id);
+        const rid = r.rep_id || r.receipt_id || r.id;
         if (String(rid) === String(updateRepId) || (updateRecpNo && String(r.recp_no || r.receipt_no) === String(updateRecpNo))) {
           return {
             ...r,
@@ -1202,7 +1220,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
 
       const totalBillsCalc = customerBills.reduce((sum, b) => sum + (Number(b.bill_amt) || 0), 0);
       const updatedRecps = customerReceipts.map(r => {
-        const rid = r.rep_id || r.receipt_id || (r.id > 18383 ? r.id - 18383 : r.id);
+        const rid = r.rep_id || r.receipt_id || r.id;
         if (String(rid) === String(updateRepId)) {
           return { ...r, mal_recp_amt: numRev, less_amt: numLess };
         }
@@ -1220,8 +1238,9 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       if (balanceErr) throw new Error(`Receipt updated, but the balance was not: ${balanceErr.message}`);
       setAllCustomers(prev => prev.map(c => c.customer_id === cid ? { ...c, due_amount: calculatedDues, cbal: -calculatedDues } : c));
 
+      const laterNote = await refreshLaterBalances(cid, [before?.month, updateMonth]);
       setIsUpdateModalOpen(false);
-      setMsg({ text: `Receipt Rep #${updateRepId} (Recp #${updateRecpNo}) updated successfully!` });
+      setMsg({ text: `Receipt Rep #${updateRepId} (Recp #${updateRecpNo}) updated successfully!${laterNote}` });
     } catch (err: any) {
       console.error('Failed to update receipt:', err);
       setMsg({ text: 'Error updating receipt: ' + err.message, isError: true });
@@ -1248,13 +1267,13 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
         .delete()
         .eq('customer_id', receiptCid)
         .eq('recp_no', updateRecpNo)
-        .select('id');
+        .select('id, month');
       if (delErr) throw delErr;
       if (!deletedRows || deletedRows.length === 0) throw new Error('Receipt was not found, so nothing was deleted.');
 
       // 2. Remove receipt from local customerReceipts state
       const filteredReceipts = customerReceipts.filter(r => {
-        const rid = r.rep_id || r.receipt_id || (r.id > 18383 ? r.id - 18383 : r.id);
+        const rid = r.rep_id || r.receipt_id || r.id;
         const matchRepId = String(rid) === String(updateRepId);
         const matchRecpNo = updateRecpNo && String(r.recp_no || r.receipt_no) === String(updateRecpNo);
         return !(matchRepId || matchRecpNo);
@@ -1281,8 +1300,9 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
         setAllCustomers(prev => prev.map(c => c.customer_id === cid ? { ...c, due_amount: calculatedDues, cbal: -calculatedDues } : c));
       }
 
+      const laterNote = await refreshLaterBalances(receiptCid, (deletedRows || []).map((d: any) => d.month));
       setIsUpdateModalOpen(false);
-      setMsg({ text: `Receipt Rep #${updateRepId} (Recp #${updateRecpNo}) deleted successfully!` });
+      setMsg({ text: `Receipt Rep #${updateRepId} (Recp #${updateRecpNo}) deleted successfully!${laterNote}` });
     } catch (err: any) {
       console.error('Failed to delete receipt:', err);
       setMsg({ text: 'Error deleting receipt: ' + err.message, isError: true });
@@ -1757,7 +1777,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
             <div className="flex-1 bg-white overflow-y-auto text-xs font-mono text-black">
               {customerReceipts.length > 0 ? (
                 customerReceipts.map((r, idx) => {
-                  const rid = r.rep_id || r.receipt_id || (r.id > 18383 ? r.id - 18383 : r.id);
+                  const rid = r.rep_id || r.receipt_id || r.id;
                   const isSelected = String(selectedReceiptId) === String(rid);
                   return (
                     <div 

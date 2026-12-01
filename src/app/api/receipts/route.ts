@@ -1,12 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { fySuffix } from '@/lib/financialYear';
+import { currentUser } from '@/lib/auth';
+import { refreshBalances } from '@/lib/refreshBalances';
 
 export const dynamic = 'force-dynamic';
 
 // Receipts are entered on the Receipt screen, which knows the bill month a payment is for.
 // Billing uses that month for Previous Due, so a receipt without it would bill wrongly.
-export async function POST() {
+export async function POST(request: NextRequest) {
+  const body = await request.json().catch(() => ({}));
+  // After the Receipt screen makes, changes or deletes a receipt: later bills' Balance from the ledger
+  if (body?.action === 'refresh_balance') {
+    if (!(await currentUser(request))) return NextResponse.json({ error: 'Please log in again' }, { status: 401 });
+    const cid = Number(body.customer_id);
+    if (!cid) return NextResponse.json({ error: 'customer_id missing' }, { status: 400 });
+    try {
+      const changes = await refreshBalances(supabase, fySuffix(), cid, Array.isArray(body.months) ? body.months : [body.month]);
+      return NextResponse.json({ ok: true, changes });
+    } catch (err: any) {
+      return NextResponse.json({ error: err.message || 'Balance not updated' }, { status: 500 });
+    }
+  }
   return NextResponse.json(
     { error: 'Collections cannot be saved from the mobile page yet. Please enter this payment on the Receipt screen.' },
     { status: 400 }

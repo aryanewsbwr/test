@@ -21,7 +21,7 @@ export default function BankReceiptDialog({ keys, onClose, onDone }: { keys: str
   const [force, setForce] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState<{ batch: string; made: any[]; held: any[] } | null>(null);
+  const [result, setResult] = useState<{ batch: string; made: any[]; held: any[]; note?: string } | null>(null);
   const [undone, setUndone] = useState(false);
 
   const preview = async (forced: Set<string>) => {
@@ -39,7 +39,7 @@ export default function BankReceiptDialog({ keys, onClose, onDone }: { keys: str
     setBusy(true); setError('');
     try {
       const out = await post({ action: 'make_receipts', keys, force: Array.from(force) });
-      setResult({ batch: out.batch, made: out.made || [], held: out.held || [] });
+      setResult({ batch: out.batch, made: out.made || [], held: out.held || [], note: out.balance_note || '' });
       onDone();
     } catch (e: any) { setError(e.message); }
     finally { setBusy(false); }
@@ -117,6 +117,7 @@ ${result.made.map((m, i) => `<tr><td>${i + 1}</td><td>${name(m.key)} #${m.custom
             <div>
               {undone ? <div className="mb-2 px-2 py-1 bg-amber-50 border border-amber-400 font-bold">यह बैच वापस ले लिया गया — इसकी रसीदें हटा दी गईं।</div> : null}
               <div className="mb-2 font-bold">बैच {result.batch}: {result.made.length} रसीद बनीं, {rupees(result.made.reduce((s, m) => s + Number(m.amount), 0))}</div>
+              {result.note ? <div className="mb-2 text-xs text-slate-700">बाद के बिल का Balance ठीक हुआ: {result.note}</div> : null}
               <table className="w-full border-collapse">
                 <thead><tr className="bg-[#1F4E78] text-white text-left"><th className="p-1.5">ग्राहक</th><th className="p-1.5 text-right">राशि</th><th className="p-1.5">बिल महीना</th><th className="p-1.5">रसीद नं.</th><th className="p-1.5">सिस्टम नं.</th></tr></thead>
                 <tbody>{result.made.map(m => (

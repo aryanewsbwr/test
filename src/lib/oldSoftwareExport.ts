@@ -170,7 +170,7 @@ function sameMeaning(value: any): string {
 // - FILL_FROM_OLD: lost on the way to the website; an empty value here takes the old software's
 // - SAME_AS: two values the website and the old software use for the same thing
 const OLD_ONLY: Record<string, string[]> = {
-  receipt: ['debit', 'credit'], bill: ['sno'], billdel: ['sno'], billno: ['balance'],
+  receipt: ['debit', 'credit'], bill: ['sno'], billdel: ['sno'],
   customer_detail: ['dis'], discontinue: ['hawker_id'], receiptissue: ['sno']
 };
 // A customer's Cbal and dueamount are the old software's own figures (the last bill's balance); the
@@ -202,8 +202,9 @@ const SAME_ROW: Record<string, string[]> = {
   retailsale: ['customer_id', 'vr_date', 'publica_id', 'copies', 'amt']
 };
 
-// Money rows the old software already has are its own: written exactly as it has them, never with
-// the website's value, and never left out. Only rows new on the website are added to them.
+// Money tables: the website's rows are what the file carries (a bill made again, a receipt corrected or
+// deleted in the app goes across as the app has it - Himanshu, 1 Dec 2026). A row the old software has
+// keeps its own number; a row the app no longer has is left out and listed.
 const OLD_SOFTWARE_OWNS = new Set(['receipt', 'bill', 'billno', 'billdel', 'retailsale']);
 // The same payment or sale typed into both softwares, each with its own number: the old software's stands
 // (tried in turn: the same receipt number, corrected there afterwards; then the same month and amount)
@@ -348,14 +349,12 @@ function withOldValues(name: string, body: string, columns: Column[], rows: any[
   const lines: { order: number | undefined; line: string }[] = [];
   m.list.forEach((x, r) => {
     const o = x.match === undefined ? null : m.decoded[x.match];
-    // A row the old software owns is written as it has it, its own number included
-    if (owns && o) {
-      lines.push({ order: x.match, line: ' (' + m.names.map((n, i) => (m.at.has(n) ? old.rows[x.match!][m.at.get(n)!] : x.tokens[i])).join(',') + ')' });
-      return;
-    }
-    if (owns && !o && monthKey.length && billed.has(monthKey.map(n => x.mine(n)).join('|'))) { left++; return; }
+    // A second bill header for a month the old software has billed (its own is matched already)
+    if (owns && !o && m.base === 'billno' && monthKey.length && billed.has(monthKey.map(n => x.mine(n)).join('|'))) { left++; return; }
     const unchanged = !!o && m.rest.every(n => x.same(o, n));
     const tokens = m.names.map((n, i) => {
+      // A row the old software has keeps its number (found by its receipt number when the amount was corrected)
+      if (n === m.pk && o && m.at.has(n)) return old.rows[x.match!][m.at.get(n)!];
       if (n === m.pk && m.numbers.has(r)) return m.numbers.get(r)!;
       if (!o || !m.at.has(n)) return x.tokens[i];
       const oldToken = old.rows[x.match!][m.at.get(n)!];
@@ -379,12 +378,14 @@ function withOldValues(name: string, body: string, columns: Column[], rows: any[
     }
     lines.push({ order: x.match, line: ' (' + tokens.join(',') + ')' });
   });
-  // Money rows the website does not hold (or holds under another number) still go in, as the old software has them
+  // Money rows the app no longer has (deleted, or replaced when a bill was made again) are left out
+  const gone: string[] = [];
   if (owns) {
-    m.decoded.forEach((_, i) => {
+    const show = ['receipt_id', 'receiptno', 'bill_id', 'retail_id', 'customer_id', 'month'].filter(n => m.at.has(n)).slice(0, 2);
+    m.decoded.forEach((r, i) => {
       if (used.has(i)) return;
       kept++;
-      lines.push({ order: i, line: ' (' + m.names.map(n => (m.at.has(n) ? old.rows[i][m.at.get(n)!] : 'NULL')).join(',') + ')' });
+      gone.push(show.map(n => r[m.at.get(n)!]).join('/'));
     });
   }
   // A row the old software lacks goes right after the row before it here, not to the end
@@ -394,7 +395,7 @@ function withOldValues(name: string, body: string, columns: Column[], rows: any[
     return { line: l.line, order: l.order ?? previous + 0.5, i };
   });
   const out = placed.sort((a, b) => a.order - b.order || a.i - b.i).map(l => l.line);
-  return { out, fromOld: m.list.filter(x => x.match !== undefined).length, added, kept, left, changed, newIds, names: m.names, checked };
+  return { out, fromOld: m.list.filter(x => x.match !== undefined).length, added, kept, left, changed, newIds, names: m.names, checked, gone };
 }
 
 /**
@@ -1128,6 +1129,7 @@ export function* oldSoftwarePart(
       const made = history ? withOldValues(name, table.body, columns, spec.rows, history) : null;
       // What this export adds to or changes in the old software's data, table by table
       if (made) (count.rules = count.rules || []).push(...vb6RuleCheck(name, made.names, made.checked, history));
+      if (made && made.gone.length) notes.push(`${name}: ${made.gone.length} पुरानी लाइन ऐप में नहीं है (हटाई/दोबारा बनी), फाइल में नहीं डाली: ${made.gone.slice(0, 10).join(', ')}${made.gone.length > 10 ? ' …' : ''}`);
       if (made && (made.added || made.changed || made.left)) {
         notes.push(`${name}: ${made.added} नई लाइन${made.newIds.length ? ` (${made.newIds.slice(0, 15).join(', ')}${made.newIds.length > 15 ? ' …' : ''})` : ''}, ${made.changed} बदली`
           + (made.left ? `, ${made.left} वेबसाइट लाइन छोड़ी (वह महीना पुराने सॉफ्टवेयर में बना है)` : ''));

@@ -1,3 +1,4 @@
+import { refreshBalances } from '@/lib/refreshBalances';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin';
 import { fySuffix } from '@/lib/financialYear';
@@ -115,6 +116,9 @@ export async function POST(req: NextRequest) {
 
     // The customer's balance, as the Receipt screen keeps it (cbal is minus when owed)
     await db.from('customer').update({ due_amount: after, cbal: -after }).eq('customer_id', customerId);
+
+    // A receipt for an earlier month: later bills' Balance from the ledger (not needed for the latest bill's month)
+    await refreshBalances(db, fySuffix(), customerId, [bill?.month || CAL_MONTHS[today.monthIndex]]).catch(() => []);
 
     return NextResponse.json({ ok: true, recp_no: saved.recp_no, receipt_no: String(appNo), amount, balance: after });
   } catch (err: any) {
