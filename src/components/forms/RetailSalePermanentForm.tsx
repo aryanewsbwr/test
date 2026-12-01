@@ -1,4 +1,5 @@
 'use client';
+import { isClosedCustomer, wantsClosed } from '@/lib/closedCustomer';
 
 import { fetchRateTables } from '@/lib/rateTables';
 import { useWindowActive } from '@/components/MdiWindow';
@@ -337,7 +338,8 @@ export default function RetailSalePermanentForm({
         try {
           const res = await fetch(url);
           const data = await res.json();
-          setFilteredCusts(data.customers || []);
+          // Closed customers (ZVijay...) only when the search asks for them (number, or starts with z)
+          setFilteredCusts((data.customers || []).filter((c: any) => wantsClosed(q) || !isClosedCustomer(c.name_eng)));
         } catch (err) {
           console.error('Find customer error:', err);
         } finally {

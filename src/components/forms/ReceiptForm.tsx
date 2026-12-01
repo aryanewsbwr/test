@@ -1,4 +1,5 @@
 'use client';
+import { isClosedCustomer, wantsClosed } from '@/lib/closedCustomer';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useWindowActive } from '@/components/MdiWindow';
@@ -450,7 +451,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       String(c.phone || '').includes(q) ||
       String(c.customer_id || '').includes(q) ||
       String(c.priority || '').includes(q)
-    ).slice(0, 30);
+    ).filter(c => wantsClosed(query) || !isClosedCustomer(c.name_eng)).slice(0, 30);
 
     // If local in-memory array doesn't have matches (e.g. before initial load completes), query backend API directly
     if (matches.length === 0) {
@@ -467,6 +468,8 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       }
     }
 
+    // Closed customers (ZVijay...) are left out unless the search asks for them (number, or starts with z)
+    if (!wantsClosed(query)) matches = matches.filter((c: any) => !isClosedCustomer(c.name_eng));
     setFilteredCustomerSuggestions(matches);
     setHighlightedCustomerIndex(0);
     setIsCustomerDropdownOpen(matches.length > 0);

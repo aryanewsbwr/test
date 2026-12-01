@@ -1,3 +1,4 @@
+import { isClosedCustomer, wantsClosed } from '@/lib/closedCustomer';
 import { NextRequest, NextResponse } from 'next/server';
 import { mobileCaller, searchList, matchCustomers } from '@/lib/mobile';
 
@@ -9,7 +10,9 @@ export async function GET(req: NextRequest) {
   if (caller instanceof NextResponse) return caller;
   try {
     const q = String(req.nextUrl.searchParams.get('q') || '').slice(0, 60);
-    const list = (await searchList()).filter(e => !caller.regions || caller.regions.includes(e.card.region_id));
+    // Closed customers (ZVijay...) only when the search asks for them (number, or starts with z)
+    const closedToo = wantsClosed(q);
+    const list = (await searchList()).filter(e => (!caller.regions || caller.regions.includes(e.card.region_id)) && (closedToo || !isClosedCustomer(e.card.name_eng)));
     return NextResponse.json({ customers: matchCustomers(list, q) });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Search failed' }, { status: 500 });

@@ -2,7 +2,8 @@
 // A suggestion is only a suggestion; "पक्का" only by his strict rule or his own confirmation. Weak name
 // likeness alone never confirms. His decisions (confirmed, changed, ✗ rejected, बाहर) always win.
 
-import { nameFit, nameWords } from './bankMilan';
+import { nameFit, nameWords } from './bankMilan';
+import { isClosedCustomer } from './closedCustomer';
 
 export type MatchCustomer = { customer_id: number; name_eng: string };
 export type MatchReceipt = { customer_id: number; amount: number; day: string };
@@ -77,6 +78,9 @@ export function matchCredit(c: MatchCredit, ctx: MatchContext): MatchResult {
   let mobileIds: number[] = [];
   if (c.payer_mobile) {
     mobileIds = Array.from(new Set(ctx.byMobile.get(String(c.payer_mobile)) || [])).filter(id => id !== rejected);
+    // A closed customer (ZVijay...) sharing the number with a running one is not a candidate
+    const open = mobileIds.filter(id => !isClosedCustomer(ctx.byId.get(id)?.name_eng));
+    if (open.length) mobileIds = open;
     if (mobileIds.length === 1) set(mobileIds[0], 'मोबाइल');
     else if (mobileIds.length > 1) {
       const like = mobileIds.filter(fits);
@@ -118,7 +122,7 @@ export function matchCredit(c: MatchCredit, ctx: MatchContext): MatchResult {
   if (c.phonepe_name) {
     let best: number[] = [], bestFit = 0, bestWords = 0;
     for (const [id, cust] of Array.from(ctx.byId)) {
-      if (id === rejected) continue;
+      if (id === rejected || isClosedCustomer(cust.name_eng)) continue;
       const f = nameFit(c.phonepe_name, cust.name_eng || '');
       if (f.fit > bestFit) { best = [id]; bestFit = f.fit; bestWords = f.words; }
       else if (f.fit === bestFit && f.fit > 0) best.push(id);

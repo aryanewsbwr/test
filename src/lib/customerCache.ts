@@ -1,4 +1,5 @@
 'use client';
+import { isClosedCustomer, wantsClosed } from './closedCustomer';
 
 // Every customer (number, names, phone), loaded once per browser session, so a customer search can
 // filter instantly as you type instead of asking the server on every letter.
@@ -28,8 +29,10 @@ export function allCustomers(): Promise<CachedCustomer[]> {
 export function searchCustomers(list: CachedCustomer[], text: string, limit = 12): CachedCustomer[] {
   const q = text.trim().toLowerCase();
   if (!q) return [];
+  const closedToo = wantsClosed(text);
   const scored: { c: CachedCustomer; s: number }[] = [];
   for (const c of list) {
+    if (!closedToo && isClosedCustomer(c.name_eng)) continue;
     const id = String(c.customer_id);
     const eng = c.name_eng.toLowerCase();
     let s = 0;
