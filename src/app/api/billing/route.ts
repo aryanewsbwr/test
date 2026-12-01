@@ -653,8 +653,10 @@ export async function POST(request: NextRequest) {
       startBillId: maxBillId + 1
     });
 
-    if (singleId && result.bills.length === 0) {
-      return NextResponse.json({ error: `Nothing to bill for customer #${singleId} in ${month}. Any bill already saved was left as it is.` }, { status: 400 });
+    // Nothing to bill and nothing saved for the month: say so. A bill saved earlier goes on to be removed below.
+    const savedThisMonth = (liveCustBillHeaders || []).some((h: any) => monthCode(h.month ?? h.Month) === monthCode(month));
+    if (singleId && result.bills.length === 0 && !savedThisMonth) {
+      return NextResponse.json({ error: `Nothing to bill for customer #${singleId} in ${month}.` }, { status: 400 });
     }
 
 
