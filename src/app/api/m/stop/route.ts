@@ -26,8 +26,10 @@ export async function POST(req: NextRequest) {
     const { refusal } = await customerInLine(caller, customerId);
     if (refusal) return refusal;
 
+    // The login goes along, or the save is refused (it checks who is calling)
     const res = await saveStop(new NextRequest(new URL('/api/discontinue', req.nextUrl.origin), {
       method: 'POST',
+      headers: { cookie: req.headers.get('cookie') || '' },
       body: JSON.stringify({ customer_id: customerId, publica_id: publicaId, temp_perma: permanent ? 'Permanent' : 'Temporary', temp_from: from, temp_to: to, entry_date: todayIndia().iso })
     }));
     const json = await res.json();

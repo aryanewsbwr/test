@@ -209,7 +209,10 @@ async function addStopEntry(customerId: number, sub: any, closeDate: string) {
 
 // Add or Update Subscription in Supabase
 export async function POST(request: NextRequest) {
-  const refused = await refuseWithout(request, 'can_access_master');
+  // The staff app's अखबार चालू comes here too: its users need the start/stop permission it checks itself
+  // (can_mark_discontinue), not Customer Master's
+  const fromStaffApp = request.headers.get('x-staff-app') === 'start';
+  const refused = await refuseWithout(request, fromStaffApp ? 'can_mark_discontinue' : 'can_access_master');
   if (refused) return refused;
   try {
     const body = await request.json();

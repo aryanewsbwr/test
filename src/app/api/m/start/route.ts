@@ -35,8 +35,10 @@ export async function POST(req: NextRequest) {
     const hawkerId = Number((subs || []).find((s: any) => Number(s.hawker_id))?.hawker_id) || 0;
     if (!hawkerId) return NextResponse.json({ error: 'इस ग्राहक का हॉकर तय नहीं है। पहली बार का अखबार कंप्यूटर पर जोड़ें।' }, { status: 400 });
 
+    // The login goes along, or the save is refused (it checks who is calling)
     const res = await saveSubscription(new NextRequest(new URL('/api/subscriptions', req.nextUrl.origin), {
       method: 'POST',
+      headers: { cookie: req.headers.get('cookie') || '', 'x-staff-app': 'start' },
       body: JSON.stringify({
         customer_id: customerId, publica_id: publicaId, hawker_id: hawkerId, qty,
         circulation: 'Morning', s_date: date, c_date: extra ? addDays(date, 1) : null, from_day: '1-7', dis: 0, dely: 0
