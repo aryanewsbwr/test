@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { 
   getAllUsers,
+  forgetUsers,
   usersDb,
   refuseWithout,
   hashPassword, 
@@ -80,6 +81,7 @@ export async function POST(req: NextRequest) {
       if (saveErr) throw new Error(`Could not save user: ${saveErr.message}`);
 
       const { password_hash, ...safe } = updatedUser;
+      forgetUsers();
       return NextResponse.json({ success: true, user: safe, message: 'User updated successfully' });
     } else {
       if (!password || !password.trim()) {
@@ -108,6 +110,7 @@ export async function POST(req: NextRequest) {
       if (saveErr) throw new Error(`Could not save user: ${saveErr.message}`);
 
       const { password_hash, ...safe } = newUser;
+      forgetUsers();
       return NextResponse.json({ success: true, user: safe, message: 'User created successfully' });
     }
   } catch (error: any) {
@@ -139,6 +142,7 @@ export async function DELETE(req: NextRequest) {
       : await db.from('app_users').delete().eq('username', username!.toLowerCase());
     if (delErr) throw new Error(`Could not delete user: ${delErr.message}`);
 
+    forgetUsers();
     return NextResponse.json({ success: true, message: 'User deleted successfully' });
   } catch (error: any) {
     console.error('Error deleting user:', error);

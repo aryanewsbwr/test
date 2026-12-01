@@ -2,7 +2,7 @@
 // A suggestion is only a suggestion; "पक्का" only by his strict rule or his own confirmation. Weak name
 // likeness alone never confirms. His decisions (confirmed, changed, ✗ rejected, बाहर) always win.
 
-import { nameFit, nameWords } from './bankMilan';
+import { firstCoreWord, nameFit, nameWords } from './bankMilan';
 import { isClosedCustomer } from './closedCustomer';
 
 export type MatchCustomer = { customer_id: number; name_eng: string };
@@ -121,7 +121,8 @@ export function matchCredit(c: MatchCredit, ctx: MatchContext): MatchResult {
   // 4. PhonePe / GPay name against customers' English names
   if (c.phonepe_name) {
     let best: number[] = [], bestFit = 0, bestWords = 0;
-    for (const [id, cust] of Array.from(ctx.byId)) {
+    for (const id of nameCandidates(ctx.byId, c.phonepe_name)) {
+      const cust: any = ctx.byId.get(id) || {};
       if (id === rejected || isClosedCustomer(cust.name_eng)) continue;
       const f = nameFit(c.phonepe_name, cust.name_eng || '');
       if (f.fit > bestFit) { best = [id]; bestFit = f.fit; bestWords = f.words; }
@@ -157,4 +158,28 @@ export function matchCredit(c: MatchCredit, ctx: MatchContext): MatchResult {
   }
   res.alternatives = res.alternatives.filter(a => a !== res.suggest_id && a !== rejected);
   return res;
+}
+
+// Customers by their name words, made once per customer list: a payer name is compared only with the
+// customers sharing its first word (or its first 4 letters), not with all 25,000 - the same result, far faster
+const nameIndexes = new WeakMap<Map<number, any>, { exact: Map<string, number[]>; prefix: Map<string, number[]> }>();
+function nameCandidates(byId: Map<number, any>, payer: string): number[] {
+  let index = nameIndexes.get(byId);
+  if (!index) {
+    index = { exact: new Map(), prefix: new Map() };
+    for (const [id, cust] of Array.from(byId)) {
+      for (const w of new Set(nameWords(cust?.name_eng || ''))) {
+        index.exact.set(w, [...(index.exact.get(w) || []), id]);
+        if (w.length >= 4) index.prefix.set(w.slice(0, 4), [...(index.prefix.get(w.slice(0, 4)) || []), id]);
+      }
+    }
+    nameIndexes.set(byId, index);
+  }
+  const first = firstCoreWord(payer);
+  if (!first) return [];
+  const ids = new Set(index.exact.get(first) || []);
+  if (first.length >= 4) for (const id of index.prefix.get(first.slice(0, 4)) || []) ids.add(id);
+  // In the customer list's own order, as the full scan went
+  const order = new Map(Array.from(byId.keys()).map((id, i) => [id, i]));
+  return Array.from(ids).sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
 }

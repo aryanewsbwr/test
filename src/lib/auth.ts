@@ -103,7 +103,18 @@ export function withDefaultUsers(users: AppUser[]): AppUser[] {
   return [...users, ...DEFAULT_USERS.filter(u => !saved.has(u.username.toLowerCase()))];
 }
 
+// Read once per 15 seconds per server, not on every request (each check was a database trip)
+let usersCache: { at: number; users: AppUser[] } | null = null;
+export function forgetUsers() { usersCache = null; }
+
 export async function getAllUsers(): Promise<AppUser[]> {
+  if (usersCache && Date.now() - usersCache.at < 15000) return usersCache.users;
+  const users = await readAllUsers();
+  if (users !== DEFAULT_USERS) usersCache = { at: Date.now(), users };
+  return users;
+}
+
+async function readAllUsers(): Promise<AppUser[]> {
   try {
     const db = await usersDb();
     const { data, error } = await db.from('app_users').select('*');

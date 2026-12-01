@@ -14,7 +14,7 @@
     "test:hindi": "npx tsx tests/hindi_names.ts",
     "test:fonts": "npx tsx tests/font_trim.ts",
     "test:dates": "npx tsx tests/date_input.ts",
-    "test:bank": "npx tsx tests/bank_match.ts",
+    "test:bank": "npx tsx tests/bank_match.ts && npx tsx tests/name_index.ts",
     "test:msearch": "npx tsx tests/mobile_search.ts && npx tsx tests/closed_customer.ts",
     "test:paytm": "npx tsx tests/paytm_csv.ts"
   },

@@ -19,16 +19,24 @@ export async function GET(request: NextRequest) {
     // Every customer, for screens that search the whole list as you type. The database
     // returns 1,000 rows per request, so this reads page by page.
     if (searchParams.get('all') === 'true') {
-      const rows: any[] = [];
-      for (let start = 0; ; start += 1000) {
-        const { data, error } = await supabase
-          .from('customer')
-          .select('*')
-          .order('customer_id', { ascending: true })
-          .range(start, start + 999);
+      // Only the columns the screens use, and the pages read 8 at a time instead of one after another
+      // (25 pages in a row took ~2.5 s)
+      const cols = 'customer_id, name_eng, add1, add2, hindi_add, phone, priority, region_id, cbal, dueamount, due_amount, govt_supply, name_hindi, name_hindi_unicode';
+      const { count, error: countError } = await supabase.from('customer').select('customer_id', { count: 'exact', head: true });
+      if (countError) throw new Error(`Could not read customers: ${countError.message}`);
+      const page = async (start: number) => {
+        const { data, error } = await supabase.from('customer').select(cols).order('customer_id', { ascending: true }).range(start, start + 999);
         if (error) throw new Error(`Could not read customers: ${error.message}`);
-        rows.push(...(data || []));
-        if (!data || data.length < 1000) break;
+        return data || [];
+      };
+      const starts = Array.from({ length: Math.ceil((count || 0) / 1000) }, (_, i) => i * 1000);
+      const rows: any[] = [];
+      for (let i = 0; i < starts.length; i += 8) for (const part of await Promise.all(starts.slice(i, i + 8).map(page))) rows.push(...part);
+      // Customers added while reading land past the counted pages
+      for (let start = starts.length * 1000; ; start += 1000) {
+        const part = await page(start);
+        rows.push(...part);
+        if (part.length < 1000) break;
       }
       const customers = rows.map(c => {
         const { customer_id, name_eng, add1, add2, hindi_add, phone, priority, region_id, cbal, dueamount, due_amount, govt_supply } = c;

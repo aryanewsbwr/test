@@ -33,13 +33,23 @@ async function refreshAfterReceipts(list: { customer_id: any; month: any }[]): P
 }
 const tenDigits = (text: any) => Array.from(String(text ?? '').matchAll(/(?<!\d)(?:\+?91[\s-]?|0)?([6-9]\d{9})(?!\d)/g), m => m[1]);
 
+// Every row, the pages read 8 at a time (one after another took seconds for 25 pages)
 async function allRows(table: string, columns: string, order: string) {
-  const rows: any[] = [];
-  for (let from = 0; ; from += 1000) {
+  const { count, error: countError } = await db.from(table).select(order, { count: 'exact', head: true });
+  if (countError) throw new Error(`${table}: ${countError.message}`);
+  const page = async (from: number) => {
     const { data, error } = await db.from(table).select(columns).order(order, { ascending: true }).range(from, from + 999);
     if (error) throw new Error(`${table}: ${error.message}`);
-    rows.push(...(data || []));
-    if (!data || data.length < 1000) return rows;
+    return data || [];
+  };
+  const starts = Array.from({ length: Math.ceil((count || 0) / 1000) }, (_, i) => i * 1000);
+  const rows: any[] = [];
+  for (let i = 0; i < starts.length; i += 8) for (const part of await Promise.all(starts.slice(i, i + 8).map(page))) rows.push(...part);
+  // Rows added while reading land past the counted pages
+  for (let from = starts.length * 1000; ; from += 1000) {
+    const part = await page(from);
+    rows.push(...part);
+    if (part.length < 1000) return rows;
   }
 }
 

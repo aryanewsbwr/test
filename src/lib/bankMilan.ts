@@ -179,6 +179,9 @@ export const nameWords = (s: string) => (String(s || '').toLowerCase().match(/[a
 const coreWords = (s: string) => nameWords(s).filter(w => w.length >= 3 && !STOP.has(w) && !/\d/.test(w));
 const sameWord = (a: string, b: string) => a === b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a)));
 
+/** The payer's first name word: only customers with that word (or its first 4 letters) can fit at all */
+export function firstCoreWord(payer: string): string { return coreWords(payer)[0] || ''; }
+
 /** How many of the payer's name words are in the customer's name (0 when the first word is not) */
 export function nameFit(payer: string, customerName: string): { fit: number; words: number } {
   const core = coreWords(payer);
