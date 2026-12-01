@@ -293,32 +293,63 @@ export async function GET(request: NextRequest) {
     // since bills made on this website also keep the carried balance in due_amt.
     if (reportType === 'due_region_summary') {
       const suffix = fySuffix();
-      const [customers, headers, lines, deliveries, receipts] = await Promise.all([
+      type Part = { dues: number; bill: number; delivery: number; receipt: number; less: number };
+      // Each customer's year added up here, from every row (the old way: 100,000+ rows read each time)
+      const addUpHere = async () => {
+        const [headers, lines, deliveries, receipts] = await Promise.all([
+          fetchAllFromSupabase(`billno${suffix}`, ['bill_id'], 'customer_id, month, due_amt, dis_amt'),
+          fetchAllFromSupabase(`bill${suffix}`, ['id'], 'customer_id, total_amt'),
+          fetchAllFromSupabase(`billdel${suffix}`, ['id'], 'customer_id, dely'),
+          fetchAllFromSupabase(`receipt${suffix}`, ['id'], 'customer_id, mal_recp_amt, less_amt')
+        ]);
+        const out = new Map<number, Part>();
+        const part = (id: any) => {
+          const key = Number(id);
+          if (!out.has(key)) out.set(key, { dues: 0, bill: 0, delivery: 0, receipt: 0, less: 0 });
+          return out.get(key)!;
+        };
+        for (const h of headers) {
+          if (monthCode(h.month) === 'due') part(h.customer_id).dues += Number(h.due_amt || 0);
+          else part(h.customer_id).bill -= Number(h.dis_amt || 0);
+        }
+        for (const l of lines) part(l.customer_id).bill += Number(l.total_amt || 0);
+        for (const d of deliveries) part(d.customer_id).delivery += Number(d.dely || 0);
+        for (const r of receipts) {
+          part(r.customer_id).receipt += Number(r.mal_recp_amt || 0);
+          part(r.customer_id).less += Number(r.less_amt || 0);
+        }
+        return out;
+      };
+      // The same totals added up by the database (supabase/due_totals.sql): one small reply. Null if not there.
+      const addUpInDatabase = async (): Promise<Map<number, Part> | null> => {
+        const { data: list, error } = await supabase.rpc('due_totals', { p_suffix: suffix });
+        if (error || !Array.isArray(list)) return null;
+        return new Map(list.map((r: any[]) => [Number(r[0]), { dues: Number(r[1]) || 0, bill: Number(r[2]) || 0, delivery: Number(r[3]) || 0, receipt: Number(r[4]) || 0, less: Number(r[5]) || 0 }]));
+      };
+      const round = (n: number) => Math.round(n * 100) / 100;
+
+      // check=1 (admin): both ways side by side, customer by customer, before the faster one is trusted
+      if (searchParams.get('check') === '1') {
+        const [here, there] = await Promise.all([addUpHere(), addUpInDatabase()]);
+        if (!there) return NextResponse.json({ error: 'due_totals is not in the database yet (run supabase/due_totals.sql)' }, { status: 400 });
+        const ids = new Set([...Array.from(here.keys()), ...Array.from(there.keys())]);
+        const diffs: any[] = [];
+        for (const id of Array.from(ids)) {
+          const a = here.get(id), b = there.get(id);
+          const fin = (p?: Part) => (p ? round(p.dues + p.bill + p.delivery - p.receipt - p.less) : 0);
+          const fields = ['dues', 'bill', 'delivery', 'receipt', 'less'] as const;
+          if (fields.some(f => round(a?.[f] || 0) !== round(b?.[f] || 0)) || fin(a) !== fin(b)) diffs.push({ customer_id: id, here: a, database: b });
+        }
+        return NextResponse.json({ customers: ids.size, differences: diffs.length, examples: diffs.slice(0, 20) });
+      }
+
+      const [customers, fromDatabase] = await Promise.all([
         fetchAllFromSupabase('customer', ['customer_id'], 'customer_id, name_eng, name_hindi, name_hindi_unicode, hindi_add, add1, add2, region_id, priority, phone')
           .catch(() => fetchAllFromSupabase('customer', ['customer_id'])),
-        fetchAllFromSupabase(`billno${suffix}`, ['bill_id'], 'customer_id, month, due_amt, dis_amt'),
-        fetchAllFromSupabase(`bill${suffix}`, ['id'], 'customer_id, total_amt'),
-        fetchAllFromSupabase(`billdel${suffix}`, ['id'], 'customer_id, dely'),
-        fetchAllFromSupabase(`receipt${suffix}`, ['id'], 'customer_id, mal_recp_amt, less_amt')
+        searchParams.get('slow') === '1' ? Promise.resolve(null) : addUpInDatabase().catch(() => null)
       ]);
+      const parts = fromDatabase || await addUpHere();
       data.customers = customers.filter(shownCustomer);
-      const parts = new Map<number, { dues: number; bill: number; delivery: number; receipt: number; less: number }>();
-      const part = (id: any) => {
-        const key = Number(id);
-        if (!parts.has(key)) parts.set(key, { dues: 0, bill: 0, delivery: 0, receipt: 0, less: 0 });
-        return parts.get(key)!;
-      };
-      for (const h of headers) {
-        if (monthCode(h.month) === 'due') part(h.customer_id).dues += Number(h.due_amt || 0);
-        else part(h.customer_id).bill -= Number(h.dis_amt || 0);
-      }
-      for (const l of lines) part(l.customer_id).bill += Number(l.total_amt || 0);
-      for (const d of deliveries) part(d.customer_id).delivery += Number(d.dely || 0);
-      for (const r of receipts) {
-        part(r.customer_id).receipt += Number(r.mal_recp_amt || 0);
-        part(r.customer_id).less += Number(r.less_amt || 0);
-      }
-      const round = (n: number) => Math.round(n * 100) / 100;
 
       const balances = data.customers.map(c => {
         const p = parts.get(Number(c.customer_id)) || { dues: 0, bill: 0, delivery: 0, receipt: 0, less: 0 };
