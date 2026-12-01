@@ -1,4 +1,5 @@
 'use client';
+import { oldMonth } from '@/lib/oldSoftwareExport';
 import SlashDateInput from '@/components/SlashDateInput';
 import { expandRows } from '@/lib/compactRows';
 import { isClosedCustomer, wantsClosed } from '@/lib/closedCustomer';
@@ -956,7 +957,8 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
         bill_amt: numBillAmt || totalCustomerDue,
         less_amt: numLessAmt,
         mal_recp_amt: effectiveReceivedForDue,
-        month: month || 'Sept',
+        // Saved the old software's way: Nov, Oct, Sept, April
+        month: oldMonth(month || 'Sept'),
         year: year || '2026',
         remarks: JSON.stringify(metadata)
       };
@@ -1196,7 +1198,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
         bill_amt: numBill,
         less_amt: numLess,
         mal_recp_amt: numRev,
-        month: updateMonth,
+        month: oldMonth(updateMonth),
         year: updateYear,
         remarks: JSON.stringify(metadata)
       };
@@ -1768,7 +1770,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
                     >
                       <span className="border-r border-slate-200">{bId}</span>
                       <span className="border-r border-slate-200">{b.year || b.Year || '2026'}</span>
-                      <span className="border-r border-slate-200">{(b.month || b.Month || '').slice(0, 4)}</span>
+                      <span className="border-r border-slate-200">{oldMonth(b.month || b.Month || '')}</span>
                       <span className="font-bold">{getBillDisplayAmount(b)}</span>
                     </div>
                   );
@@ -1817,7 +1819,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
                     >
                       <span className="border-r border-slate-200">{rid}</span>
                       <span className="border-r border-slate-200">{r.bill_no || r.bill_id || r.Bill_id || '-'}</span>
-                      <span className="border-r border-slate-200">{(r.month || r.Month || '').slice(0, 4)}</span>
+                      <span className="border-r border-slate-200">{oldMonth(r.month || r.Month || '')}</span>
                       <span className="border-r border-slate-200">{r.manual_rep_no || r.mal_rep_no || r.Manual_rep_no || '-'}</span>
                       <span className="border-r border-slate-200">{showDate(r.mal_recp_dt)}</span>
                       <span className="border-r border-slate-200">{r.mal_recp_amt ?? r.bill_amt ?? r.Bill_amt ?? 0}</span>

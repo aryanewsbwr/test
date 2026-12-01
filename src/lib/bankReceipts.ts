@@ -1,3 +1,4 @@
+import { oldMonth } from './oldSoftwareExport';
 // Auto UPI receipts (रसीद अपने आप बने): "Bank Milan — Integration Spec" v2, 30-Nov-2026.
 // Tick → server checks → preview (new numbers, ✅ बनेगी / ⚠ रोकी) → confirm → all inserted in ONE database
 // transaction (supabase/bank_milan_v3_receipts.sql: make_upi_receipts), logged, undo the same day.
@@ -143,7 +144,7 @@ export async function makeReceiptBatch(rows: PreviewRow[], user: string, credits
   const ist = new Date(now.getTime() + 5.5 * 3600000);
   const today = `${String(ist.getUTCDate()).padStart(2, '0')}/${String(ist.getUTCMonth() + 1).padStart(2, '0')}/${ist.getUTCFullYear()}`;
   const payload = ok.map(r => ({
-    key: r.key, customer_id: r.customer_id, amount: r.amount, bill_id: r.bill_id, month: r.month, year: r.year,
+    key: r.key, customer_id: r.customer_id, amount: r.amount, bill_id: r.bill_id, month: oldMonth(r.month), year: r.year,
     remarks: {
       bill_no: r.bill_id, mal_recp_dt: dmySlash(r.credit_date), cash_chq: 'Cash', cheque_no: '', cheque_date: '//____',
       narr: `UPI ${String(r.key).replace(/-\d+$/, '')}`, r_amt: r.amount, agent: 'dukan',

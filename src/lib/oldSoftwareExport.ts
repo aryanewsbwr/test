@@ -43,7 +43,8 @@ export const OLD_MONTH: Record<string, string> = {
   due: 'Dues', apr: 'April', may: 'May', jun: 'June', jul: 'July', aug: 'Aug', sep: 'Sept', oct: 'Oct',
   nov: 'Nov', dec: 'Dec', jan: 'Jan', feb: 'Feb', mar: 'March'
 };
-const oldMonth = (month: any) => OLD_MONTH[monthCode(month)] ?? month;
+// The old software's month text (Nov, Oct, Sept, April...) for any spelling (November, Nove, nov)
+export const oldMonth = (month: any) => OLD_MONTH[monthCode(month)] ?? month;
 // Its year is the year the month falls in; some of this website's tables left it empty
 const yearOf = (row: any, startYear: number) =>
   first(pick(row, 'year'), ['jan', 'feb', 'mar'].includes(monthCode(pick(row, 'month'))) ? String(startYear + 1) : String(startYear));

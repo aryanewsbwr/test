@@ -1,3 +1,4 @@
+import { oldMonth } from '@/lib/oldSoftwareExport';
 import { refreshBalances } from '@/lib/refreshBalances';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin';
@@ -105,7 +106,7 @@ export async function POST(req: NextRequest) {
         bill_amt: bill ? bill.amount : before,
         less_amt: 0,
         mal_recp_amt: amount,
-        month: bill?.month || CAL_MONTHS[today.monthIndex],
+        month: oldMonth(bill?.month || CAL_MONTHS[today.monthIndex]),
         year: bill?.year || String(today.year),
         remarks: JSON.stringify(remarks)
       }]).select('id, recp_no');
