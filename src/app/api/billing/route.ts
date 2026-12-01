@@ -695,7 +695,7 @@ export async function POST(request: NextRequest) {
       const note = (kind: string, example: any) => {
         const o = (out[kind] ||= { count: 0, examples: [] });
         o.count++;
-        if (o.examples.length < 15) o.examples.push(example);
+        if (o.examples.length < Math.min(Number(body.examples) || 15, 500)) o.examples.push(example);
       };
       for (const [cid, h] of Array.from(savedHeaders)) {
         const b = made.get(cid);
