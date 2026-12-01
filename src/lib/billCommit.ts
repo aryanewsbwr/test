@@ -51,9 +51,11 @@ export async function replaceMonthBills(
   tables: BillTables,
   month: string,
   customerIds: number[],
-  rows: MonthBillRows
+  rows: MonthBillRows,
+  // Saved bills of customers who get none now are to be removed (the run may then make no bill at all)
+  removeUnmade = false
 ): Promise<void> {
-  if (rows.headers.length === 0) throw new Error('No bills were calculated, so the saved bills were left as they are.');
+  if (rows.headers.length === 0 && !removeUnmade) throw new Error('No bills were calculated, so the saved bills were left as they are.');
 
   const monthName = month.trim();
   const monthFilter = `month.ilike.${monthName},month.ilike.${monthName.slice(0, 3)}%`;

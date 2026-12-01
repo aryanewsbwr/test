@@ -90,7 +90,9 @@ async function getActiveCustomerIds(targetCustIds: number[], month: string, year
 
   // Determine prior month in financial year cycle
   const priorMonthName = actualMonthIdx > 0 ? MONTH_NAMES[actualMonthIdx - 1] : 'March';
-  const priorMonthShort = priorMonthName.slice(0, 4);
+  // 3 letters: the old software writes 'Oct', 'Nov' (4 letters, 'Octo', missed them)
+  const priorMonthShort = priorMonthName.slice(0, 3);
+  const thisMonthName = MONTH_NAMES[actualMonthIdx];
 
   const activeCustSet = new Set<number>();
 
@@ -98,16 +100,23 @@ async function getActiveCustomerIds(targetCustIds: number[], month: string, year
   const CHUNK_SIZE = 100;
   for (let i = 0; i < targetCustIds.length; i += CHUNK_SIZE) {
     const chunk = targetCustIds.slice(i, i + CHUNK_SIZE);
-    const [cdRes, billRes] = await Promise.all([
+    const [cdRes, billRes, thisMonthRes] = await Promise.all([
       readAllFor('customer_detail', 'customer_id, s_date, c_date, sno, publica_id', chunk, ['customer_id', 'sno', 'publica_id']).then(data => ({ data, error: null as any })),
       supabaseAdmin
         .from(`billno${fySuffix}`)
         .select('customer_id, balance')
         .in('customer_id', chunk)
-        .or(`month.ilike.${priorMonthName},month.ilike.${priorMonthShort}%`)
+        .or(`month.ilike.${priorMonthName},month.ilike.${priorMonthShort}%`),
+      // A customer who already has a bill for this month is always worked out again: if no bill comes
+      // out now (paper closed before the month), that bill is removed, as the old software's re-run does
+      supabaseAdmin
+        .from(`billno${fySuffix}`)
+        .select('customer_id, month')
+        .in('customer_id', chunk)
+        .or(`month.ilike.${thisMonthName},month.ilike.${thisMonthName.slice(0, 3)}%`)
     ]);
     // A failed read would quietly leave customers out of the bill run
-    const failed = cdRes.error || billRes.error;
+    const failed = cdRes.error || billRes.error || thisMonthRes.error;
     if (failed) throw new Error(`Could not read subscriptions: ${failed.message}`);
 
     for (const s of cdRes.data || []) {
@@ -122,6 +131,9 @@ async function getActiveCustomerIds(targetCustIds: number[], month: string, year
       if (b.balance !== null && Number(b.balance) !== 0) {
         activeCustSet.add(Number(b.customer_id));
       }
+    }
+    for (const b of thisMonthRes.data || []) {
+      if (monthCode(b.month) === monthCode(thisMonthName)) activeCustSet.add(Number(b.customer_id));
     }
   }
   return activeCustSet;
@@ -790,13 +802,20 @@ export async function POST(request: NextRequest) {
         };
       }).filter(Boolean);
 
+      // Customers who had a bill for this month and get none now (paper closed before the month): removed
+      const madeFor = new Set(result.bills.map(b => Number(b.customer_id)));
+      const removedBills = Array.from(kept.entries()).filter(([cid]) => !madeFor.has(cid)).map(([cid, k]) => `#${cid} (${k.id})`);
       await replaceMonthBills(
         supabaseAdmin,
         { billno: billnoTable, bill: billTable, billdel: billdelTable },
         month,
         targetCustIds.map(Number),
-        { headers: billnoRows, lines: billRows, deliveries: billdelRows }
+        { headers: billnoRows, lines: billRows, deliveries: billdelRows },
+        removedBills.length > 0
       );
+      if (removedBills.length > 0) {
+        laterNote = `${removedBills.length} bill(s) removed for ${month} (no paper running that month): ${removedBills.slice(0, 10).join(', ')}${removedBills.length > 10 ? ' ...' : ''}`;
+      }
 
       // A back-dated month: every later saved bill of these customers gets its Balance worked out again
       // (same ledger), so its previous due includes this month's new amount.
@@ -806,7 +825,7 @@ export async function POST(request: NextRequest) {
         latestBalance = later.latest;
         if (later.changes.length > 0) {
           const shown = later.changes.slice(0, 10).map(c => `#${c.customer_id} ${c.month} ${c.from} -> ${c.to}`).join(', ');
-          laterNote = `Previous due of ${later.changes.length} later bill(s) updated: ${shown}${later.changes.length > 10 ? ' ...' : ''}`;
+          laterNote = `${laterNote ? laterNote + '. ' : ''}Previous due of ${later.changes.length} later bill(s) updated: ${shown}${later.changes.length > 10 ? ' ...' : ''}`;
         }
       } catch (err: any) {
         balanceWarning = `${balanceWarning ? balanceWarning + ' ' : ''}${err?.message || err}`;

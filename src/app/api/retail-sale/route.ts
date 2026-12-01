@@ -184,7 +184,7 @@ export async function POST(request: NextRequest) {
         publica_id: Number(item.publica_id || item.Publica_id),
         copies: Number(item.copies || item.qty || 1),
         rate: Number(item.rate || 0),
-        amt: Number(item.amt !== undefined ? item.amt : (Number(item.copies || 1) * Number(item.rate || 0))),
+        amt: Number(item.amt !== undefined ? item.amt : Number(item.rate || 0)), // price of one copy (VB6)
         narr: item.narr || narr || ''
       }));
     } else if (publica_id) {
@@ -195,7 +195,7 @@ export async function POST(request: NextRequest) {
         publica_id: Number(publica_id),
         copies: Number(copies || 1),
         rate: Number(rate || 0),
-        amt: Number(amt !== undefined ? amt : (Number(copies || 1) * Number(rate || 0))),
+        amt: Number(amt || rate || 0), // price of one copy (VB6)
         narr: narr || ''
       }];
     } else {

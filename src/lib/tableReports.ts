@@ -671,7 +671,7 @@ export const REPORTS: Record<string, Builder> = {
       // One customer chosen -> only that customer (region is then not used)
       .filter(s => inRange(s.d, f) && (f.customer ? s.cid === f.customer : (!f.region || custRegion(m, s.cid) === f.region)) && (!f.pub || Number(s.publica_id) === f.pub))
       .sort((a, b) => custRegion(m, a.cid) - custRegion(m, b.cid) || a.d.localeCompare(b.d));
-    const row = (s: any) => ({ date: dmy(s.d), customer: `${custName(m, s.cid)} #${s.cid}`, paper: pubName(m, s.publica_id), qty: Number(s.copies || 0), rate: Number(s.rate || 0), amount: Number(s.amt || 0), narr: s.narr || '' });
+    const row = (s: any) => ({ date: dmy(s.d), customer: `${custName(m, s.cid)} #${s.cid}`, paper: pubName(m, s.publica_id), qty: Number(s.copies || 0), rate: Number(s.amt || 0), amount: Math.round(Number(s.copies || 1) * Number(s.amt || 0) * 100) / 100, narr: s.narr || '' }); // Amt = price of one copy (VB6), as billed
     const groups = groupBy(list, s => regionName(m, custRegion(m, s.cid))).map(([name, ss]) => {
       const rows = ss.map(row);
       return { title: name, rows, totals: totalsOf(rows, ['qty', 'amount'], { customer: 'क्षेत्र का कुल' }) };

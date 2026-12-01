@@ -197,7 +197,7 @@ export default function RetailSalePermanentForm({
       return {
         ...r,
         rate: autoRate,
-        amt: autoRate * r.copies
+        amt: autoRate
       };
     }));
   };
@@ -394,15 +394,15 @@ export default function RetailSalePermanentForm({
         cur.publica_id = pId;
         const autoRate = getPubDefaultRate(pId, vrDateStr);
         cur.rate = autoRate;
-        cur.amt = autoRate * cur.copies;
+        cur.amt = autoRate;
       } else if (field === 'copies') {
         const c = Math.max(1, parseInt(value, 10) || 1);
         cur.copies = c;
-        cur.amt = cur.rate * c;
+        // Rec.Amt is the price of ONE copy (as the old software keeps it); the bill line is Copies x Amt
       } else if (field === 'rate') {
         const r = parseFloat(value) || 0;
         cur.rate = r;
-        cur.amt = r * cur.copies;
+        cur.amt = r;
       } else if (field === 'amt') {
         cur.amt = parseFloat(value) || 0;
       }
@@ -433,7 +433,7 @@ export default function RetailSalePermanentForm({
       publica_id: defaultPubId,
       copies: defaultQty,
       rate: autoRate,
-      amt: autoRate * defaultQty
+      amt: autoRate
     }]);
   };
 
@@ -824,7 +824,7 @@ export default function RetailSalePermanentForm({
                   <th className="p-1 border-r border-[#808080] text-left w-[50%]">Publication</th>
                   <th className="p-1 border-r border-[#808080] text-center w-[16%]">Copies</th>
                   <th className="p-1 border-r border-[#808080] text-right w-[17%]">Rate</th>
-                  <th className="p-1 text-right w-[17%]">Rec.Amt</th>
+                  <th className="p-1 text-right w-[17%]" title="एक कॉपी का दाम; बिल में Copies x Amt">Rec.Amt/1</th>
                 </tr>
               </thead>
               <tbody className="bg-white">
@@ -1229,7 +1229,7 @@ export default function RetailSalePermanentForm({
                             <span className="text-[10px] px-1.5 py-0.5 bg-blue-100 text-blue-800 rounded font-mono">📅 {sDate}</span>
                           </div>
                           <div className="text-[11px] text-slate-600 mt-0.5">
-                            <span className="font-semibold">{copies}</span> copy @ ₹{rate.toFixed(2)} = <strong className="text-[#800000] font-mono">₹{amt.toFixed(2)}</strong>
+                            <span className="font-semibold">{copies}</span> copy @ ₹{amt.toFixed(2)} = <strong className="text-[#800000] font-mono">₹{(copies * amt).toFixed(2)}</strong>
                             {narrText && <span className="text-slate-500 italic ml-2">({narrText})</span>}
                           </div>
                         </div>
@@ -1319,14 +1319,14 @@ export default function RetailSalePermanentForm({
                           #{sCustId} {s.Customer_Name || s.customer_name || 'Customer'}
                         </div>
                         <div className="text-[10px] text-slate-600">
-                          {s.Publica_Name || s.publica_name || `Pub #${s.Publica_id || s.publica_id}`} • {s.Copies || s.copies || 1} copy @ ₹{Number(s.Rate || s.rate || 0).toFixed(2)}
+                          {s.Publica_Name || s.publica_name || `Pub #${s.Publica_id || s.publica_id}`} • {s.Copies || s.copies || 1} copy @ ₹{Number(s.Amt !== undefined ? s.Amt : (s.amt || 0)).toFixed(2)}
                           {s.Narr || s.narr ? ` • ${s.Narr || s.narr}` : ''}
                         </div>
                       </div>
                       <div className="text-right shrink-0 ml-2 flex items-center gap-2">
                         <div>
                           <span className="font-bold text-[#800000] font-mono block">
-                            ₹{Number(s.Amt !== undefined ? s.Amt : (s.amt || 0)).toFixed(2)}
+                            ₹{(Number(s.Copies || s.copies || 1) * Number(s.Amt !== undefined ? s.Amt : (s.amt || 0))).toFixed(2)}
                           </span>
                           <span className="text-[10px] text-slate-500 font-mono">📅 {sDate}</span>
                         </div>
