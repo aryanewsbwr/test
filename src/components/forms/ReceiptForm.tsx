@@ -142,8 +142,15 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
   // Collection Agent & Allotted Book Range (No default pre-selected)
   const [collectionAgentName, setCollectionAgentName] = useState('');
   const [selectedBookRange, setSelectedBookRange] = useState('');
-  const [collectors, setCollectors] = useState<{ collect_id: number; name: string }[]>([]);
+  const [allCollectors, setCollectors] = useState<{ collect_id: number; name: string }[]>([]);
   const [allotments, setAllotments] = useState<AllotmentInfo[]>([]);
+  // Only collectors with a receipt book allotted this year are shown (the others are not active);
+  // until the books have loaded, or if none are found, everyone is shown
+  const collectors = useMemo(() => {
+    const withBooks = new Set(allotments.map(a => (a.collector_name || '').trim().toLowerCase()));
+    const active = allCollectors.filter(c => withBooks.has((c.name || '').trim().toLowerCase()));
+    return active.length ? active : allCollectors;
+  }, [allCollectors, allotments]);
   const [activeBookRange, setActiveBookRange] = useState('');
 
   // Middle Grids States
@@ -207,6 +214,14 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
 
   // Refs for keyboard shortcuts & Enter/Tab navigation
   const customerInputRef = useRef<HTMLInputElement>(null);
+  // After Apply the name stays (selected, so typing a new name replaces it) without opening the list
+  const keepNameRef = useRef(false);
+  const backToName = () => {
+    keepNameRef.current = true;
+    setIsCustomerDropdownOpen(false);
+    customerInputRef.current?.focus();
+    customerInputRef.current?.select();
+  };
   const customerIdRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const monthSelectRef = useRef<HTMLSelectElement>(null);
@@ -1010,13 +1025,8 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       setChequeDate('');
       setPriorCreditBal(0);
 
-      // Reset customer search box and refocus for the next customer entry!
-      setCustomerSearchQuery('');
-      setTimeout(() => {
-        if (customerInputRef.current) {
-          customerInputRef.current.focus();
-        }
-      }, 80);
+      // Back to the customer name for the next entry: the name stays until a new one is typed
+      setTimeout(backToName, 80);
 
     } catch (err: any) {
       console.error('Error saving receipt:', err);
@@ -1621,6 +1631,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
                   onChange={(e) => handleCustomerSearchChange(e.target.value)}
                   onFocus={(e) => {
                     e.target.select();
+                    if (keepNameRef.current) { keepNameRef.current = false; return; }
                     if (customerSearchQuery.trim()) setIsCustomerDropdownOpen(true);
                   }}
                   onKeyDown={(e) => {
@@ -2151,6 +2162,10 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
                   if (e.key === 'Tab' && e.shiftKey) {
                     e.preventDefault();
                     focusPrevious(applyBtnRef);
+                  } else if (e.key === 'Tab') {
+                    // Tab after Apply goes back to the customer name
+                    e.preventDefault();
+                    backToName();
                   }
                 }}
                 onClick={handleApply}
