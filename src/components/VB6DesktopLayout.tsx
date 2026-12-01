@@ -388,10 +388,19 @@ export default function VB6DesktopLayout({ user, onLogout }: VB6DesktopLayoutPro
       
       {/* 1. TOP WINDOW TITLE BAR */}
       <div className="d2-apptitle vb-titlebar border-b border-black select-none flex items-center justify-between px-1">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <img src="/logo.png" alt="Aryan News Agency" className="d2-applogo h-3.5 w-auto shrink-0 bg-white rounded-xs px-px" />
           <span className="tracking-wide md:hidden">Aryan News Agency</span>
           <span className="tracking-wide hidden md:inline">Aryan News Agency - Beawar, Rajasthan</span>
+          {/* Period and status sit here (the bottom bar is gone, so the windows get that space) */}
+          <span
+            onClick={() => setIsPeriodOpen(true)}
+            className="ml-3 px-1.5 rounded-xs border border-slate-400/60 hover:bg-blue-100 hover:text-blue-900 font-bold cursor-pointer whitespace-nowrap"
+            title="Click to Change Financial Period"
+          >
+            📅 {currentPeriod.month} {currentPeriod.startYear}-{currentPeriod.endYear}
+          </span>
+          <span className="ml-2 font-normal opacity-90 truncate hidden sm:inline">{statusMessage}</span>
         </div>
       </div>
 
@@ -1104,26 +1113,6 @@ export default function VB6DesktopLayout({ user, onLogout }: VB6DesktopLayoutPro
           />
         )}
 
-      </div>
-
-      {/* 5. CLASSIC STATUS BAR */}
-      <div className="d2-statusbar bg-[#ECE9D8] border-t border-[#808080] p-1 flex items-center gap-2 text-[11px] text-slate-800">
-        <div className="vb-status-panel flex-1 truncate">
-          <strong>Status:</strong> {statusMessage}
-        </div>
-        <div 
-          onClick={() => setIsPeriodOpen(true)} 
-          className="vb-status-panel w-44 text-center font-bold text-blue-900 cursor-pointer hover:bg-blue-100"
-          title="Click to Change Financial Period"
-        >
-          📅 Period: {currentPeriod.month} {currentPeriod.startYear}-{currentPeriod.endYear}
-        </div>
-        <div className="vb-status-panel w-28 text-center font-bold text-blue-900">
-          User: ADMIN
-        </div>
-        <div className="vb-status-panel w-24 text-center text-emerald-800 font-bold">
-          ● ONLINE
-        </div>
       </div>
 
     </div>
