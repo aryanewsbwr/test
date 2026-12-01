@@ -246,28 +246,6 @@ export default function ReportsForm({
   // Receipt books (Receipt Allotment): 'all' or '101-200'
   const [books, setBooks] = useState<{ collect_id: number; collector_name: string; from: number; to: number }[]>([]);
   const [selectedBook, setSelectedBook] = useState<string>('all');
-  // Due List: add up a receipt number range (the Receipt Number Wise report's totals for those numbers)
-  const [recFrom, setRecFrom] = useState('');
-  const [recTo, setRecTo] = useState('');
-  const [recBusy, setRecBusy] = useState(false);
-  const [recSum, setRecSum] = useState<{ range: string; count: number; amount: number; less: number; note?: string; error?: string } | null>(null);
-  const addUpReceipts = async () => {
-    const a = Number(recFrom), b = Number(recTo || recFrom);
-    if (!a || !b || b < a) { setRecSum({ range: '', count: 0, amount: 0, less: 0, error: 'रसीद नं. "से" और "तक" सही भरें' }); return; }
-    setRecBusy(true);
-    try {
-      const res = await fetch(`/api/reports/table?type=receipt_nowise&book=${a}-${b}`, { cache: 'no-store' });
-      const j = await res.json();
-      if (!res.ok || j.error) throw new Error(j.error || 'नहीं मिला');
-      const t = j.totals || {};
-      const count = (j.groups || []).reduce((n: number, g: any) => n + (g.rows?.length || 0), 0);
-      setRecSum({ range: `${a} – ${b}`, count, amount: Math.round(Number(t.amount || 0) * 100) / 100, less: Math.round(Number(t.less || 0) * 100) / 100, note: j.note });
-    } catch (err: any) {
-      setRecSum({ range: '', count: 0, amount: 0, less: 0, error: err?.message || 'नहीं मिला' });
-    } finally {
-      setRecBusy(false);
-    }
-  };
   // One-day reports (Daily Quantity): today unless changed
   // Daily Quantity: newspapers, magazines or both
   const [paperKind, setPaperKind] = useState<'newspaper' | 'magazine' | 'all'>('newspaper');
@@ -923,26 +901,6 @@ export default function ReportsForm({
                       );
                     })}
                 </select>
-              </div>
-            )}
-            {activeReport === 'due_region_summary' && (
-              // Receipt number range: how much a run of receipts (one book, or part of it) adds up to, without a calculator
-              <div className="flex items-center flex-wrap gap-1">
-                <label className="w-28 font-bold text-[#000080] shrink-0">रसीद नं.</label>
-                <input value={recFrom} onChange={e => setRecFrom(e.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder="से" className="w-20 px-1.5 py-1 border border-[#7F9DB9] bg-white font-bold font-mono" />
-                <span className="font-bold">–</span>
-                <input value={recTo} onChange={e => setRecTo(e.target.value.replace(/\D/g, ''))} onKeyDown={e => { if (e.key === 'Enter') addUpReceipts(); }} inputMode="numeric" placeholder="तक" className="w-20 px-1.5 py-1 border border-[#7F9DB9] bg-white font-bold font-mono" />
-                <button type="button" onClick={addUpReceipts} disabled={recBusy} className="px-2 py-1 border border-[#7F9DB9] bg-[#0A246A] text-white font-bold rounded-xs disabled:opacity-50">{recBusy ? '...' : 'जोड़ देखें'}</button>
-                {recSum && (
-                  <div className="w-full mt-1 px-2 py-1 bg-amber-50 border border-amber-300 text-[11px] leading-5">
-                    {recSum.error ? <span className="text-red-700 font-bold">{recSum.error}</span> : (<>
-                      <b>{recSum.range}</b>: <b>{recSum.count}</b> रसीद · मिला <b>₹{recSum.amount.toLocaleString('en-IN')}</b>
-                      {recSum.less ? <> · छूट ₹{recSum.less.toLocaleString('en-IN')} · कुल ₹{(recSum.amount + recSum.less).toLocaleString('en-IN')}</> : null}
-                      {recSum.note ? <div className="text-slate-600">{recSum.note}</div> : null}
-                      <button type="button" className="ml-2 underline text-blue-800 font-bold" onClick={() => { setSelectedBook(recSum.range.replace(' – ', '-')); setActiveReport('receipt_nowise'); setCurrentPage(1); }}>पूरी सूची खोलें</button>
-                    </>)}
-                  </div>
-                )}
               </div>
             )}
 
