@@ -1,4 +1,5 @@
 'use client';
+import SlashDateInput from '@/components/SlashDateInput';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useWindowActive } from '@/components/MdiWindow';
@@ -471,8 +472,7 @@ export default function PubSupplementForm({
             {/* 3. Date & Supplement Rate Row */}
             <div className="flex items-center gap-3">
               <label className="w-32 font-bold text-[#800000] text-right shrink-0">Date</label>
-              <input 
-                type="text" 
+              <SlashDateInput 
                 value={dateStr}
                 onChange={(e) => setDateStr(e.target.value)}
                 placeholder="DD/MM/YYYY"

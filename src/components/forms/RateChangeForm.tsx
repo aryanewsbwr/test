@@ -1,4 +1,5 @@
 'use client';
+import SlashDateInput from '@/components/SlashDateInput';
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useWindowActive } from '@/components/MdiWindow';
@@ -393,8 +394,7 @@ export default function RateChangeForm({
               <Calendar className="w-4 h-4 text-amber-900" />
               <span className="text-amber-900">Effective Date (लागू दिनांक):</span>
               <div className="border border-t-[#808080] border-l-[#808080] border-r-white border-b-white bg-white px-1.5 py-0.5 shadow-inner">
-                <input 
-                  type="text" 
+                <SlashDateInput 
                   value={effectiveDate} 
                   onChange={(e) => setEffectiveDate(e.target.value)}
                   onBlur={() => setEffectiveDate(formatDateDisplay(effectiveDate))}

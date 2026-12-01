@@ -1,4 +1,5 @@
 'use client';
+import SlashDateInput from '@/components/SlashDateInput';
 import { expandRows } from '@/lib/compactRows';
 import { isClosedCustomer, wantsClosed } from '@/lib/closedCustomer';
 
@@ -2036,9 +2037,8 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
 
               <div className="flex items-center gap-1">
                 <label className="font-bold text-[#000080] text-xs w-18 shrink-0 text-right truncate">Mal. Date</label>
-                <input 
-                  ref={manualRecpDateRef}
-                  type="text" 
+                <SlashDateInput 
+                  ref={manualRecpDateRef} 
                   value={manualRecpDate}
                   onChange={(e) => setManualRecpDate(e.target.value)}
                   onKeyDown={(e) => {
@@ -2147,9 +2147,8 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
                   className="w-20 px-1 py-0.5 bg-white border border-[#808080] font-mono font-bold text-xs disabled:bg-slate-100"
                 />
                 <span className="font-bold text-[#000080]">Cheque Date</span>
-                <input 
-                  ref={chequeDateRef}
-                  type="text" 
+                <SlashDateInput 
+                  ref={chequeDateRef} 
                   disabled={paymentMode !== 'Cheque'}
                   value={chequeDate}
                   onChange={(e) => setChequeDate(e.target.value)}
@@ -2272,8 +2271,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
               />
 
               <label className="col-span-2 font-bold text-[#000080] text-right">Recp Date</label>
-              <input 
-                type="text" 
+              <SlashDateInput 
                 value={updateRecpDate}
                 onChange={(e) => setUpdateRecpDate(e.target.value)}
                 className="col-span-2 px-1.5 py-0.5 bg-white border border-t-[#808080] border-l-[#808080] border-r-white border-b-white font-mono font-bold text-center text-xs"
@@ -2351,8 +2349,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
               />
 
               <label className="col-span-2 font-bold text-[#000080] text-right truncate">Mal. Recp. Dt.</label>
-              <input 
-                type="text" 
+              <SlashDateInput 
                 value={updateMalRecpDt}
                 onChange={(e) => setUpdateMalRecpDt(e.target.value)}
                 className="col-span-2 px-1.5 py-0.5 bg-white border border-t-[#808080] border-l-[#808080] border-r-white border-b-white font-mono font-bold text-center text-xs"
@@ -2437,8 +2434,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
 
                 <div className="flex items-center gap-1.5">
                   <label className="font-bold text-[#000080]">Cheque Date</label>
-                  <input 
-                    type="text" 
+                  <SlashDateInput 
                     value={updateChequeDate}
                     disabled={updatePaymentMode !== 'Cheque'}
                     placeholder="//"

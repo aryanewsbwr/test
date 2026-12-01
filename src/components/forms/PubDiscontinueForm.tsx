@@ -1,4 +1,5 @@
 'use client';
+import SlashDateInput from '@/components/SlashDateInput';
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Publication } from '@/lib/types';
@@ -169,8 +170,7 @@ export default function PubDiscontinueForm({ onClose, publications = [], mode = 
               </div>
               <div className="flex items-center gap-3">
                 <label className="w-32 font-bold text-[#800000] text-right">Date</label>
-                <input 
-                  type="text" 
+                <SlashDateInput 
                   value={fromDate}
                   onChange={(e) => setFromDate(e.target.value)}
                   placeholder="DD/MM/YYYY"
@@ -182,8 +182,7 @@ export default function PubDiscontinueForm({ onClose, publications = [], mode = 
             <>
               <div className="flex items-center gap-3">
                 <label className="w-32 font-bold text-[#800000] text-right">From</label>
-                <input 
-                  type="text" 
+                <SlashDateInput 
                   value={fromDate}
                   onChange={(e) => setFromDate(e.target.value)}
                   placeholder="//"
@@ -201,8 +200,7 @@ export default function PubDiscontinueForm({ onClose, publications = [], mode = 
 
               <div className={`flex items-center gap-3 ${forGood ? 'opacity-40' : ''}`}>
                 <label className="w-32 font-bold text-[#800000] text-right">To</label>
-                <input 
-                  type="text" 
+                <SlashDateInput 
                   value={forGood ? '' : toDate}
                   disabled={forGood}
                   onChange={(e) => setToDate(e.target.value)}

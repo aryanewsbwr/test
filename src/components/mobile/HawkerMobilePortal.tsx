@@ -1,4 +1,5 @@
 'use client';
+import SlashDateInput from '@/components/SlashDateInput';
 import { expandRows } from '@/lib/compactRows';
 
 import { fySuffix } from '@/lib/financialYear';
@@ -742,8 +743,7 @@ export default function HawkerMobilePortal({ user, onLogout, onSwitchToDesktop }
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-xs font-bold text-slate-800 block mb-1">From Date (प्रारंभ दिनांक):</label>
-                  <input
-                    type="text"
+                  <SlashDateInput
                     value={holdFromDate}
                     onChange={(e) => setHoldFromDate(e.target.value)}
                     placeholder="DD/MM/YYYY"
@@ -752,8 +752,7 @@ export default function HawkerMobilePortal({ user, onLogout, onSwitchToDesktop }
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-800 block mb-1">To Date (समाप्ति दिनांक):</label>
-                  <input
-                    type="text"
+                  <SlashDateInput
                     value={holdToDate}
                     onChange={(e) => setHoldToDate(e.target.value)}
                     placeholder="DD/MM/YYYY"

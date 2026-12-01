@@ -1,4 +1,5 @@
 'use client';
+import SlashDateInput from '@/components/SlashDateInput';
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useWindowActive } from '@/components/MdiWindow';
@@ -534,9 +535,8 @@ export default function ReceiptAllotmentForm({ onClose }: ReceiptAllotmentFormPr
             {/* Allot Date */}
             <div className="flex items-center gap-1">
               <span className="text-[11px] font-bold text-slate-700">Allot:</span>
-              <input 
+              <SlashDateInput 
                 ref={allotDateInputRef}
-                type="text"
                 value={allotDate}
                 onChange={(e) => setAllotDate(e.target.value)}
                 onKeyDown={(e) => {
@@ -552,9 +552,8 @@ export default function ReceiptAllotmentForm({ onClose }: ReceiptAllotmentFormPr
             {/* Return Date */}
             <div className="flex items-center gap-1">
               <span className="text-[11px] font-bold text-slate-700">Return:</span>
-              <input 
+              <SlashDateInput 
                 ref={recDateInputRef}
-                type="text"
                 value={recDate}
                 onChange={(e) => setRecDate(e.target.value)}
                 onKeyDown={(e) => {

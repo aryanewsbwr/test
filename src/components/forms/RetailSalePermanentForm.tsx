@@ -1,4 +1,5 @@
 'use client';
+import SlashDateInput from '@/components/SlashDateInput';
 import { isClosedCustomer, wantsClosed } from '@/lib/closedCustomer';
 
 import { fetchRateTables } from '@/lib/rateTables';
@@ -722,8 +723,7 @@ export default function RetailSalePermanentForm({
             <div className="flex items-center gap-2">
               <label className="font-bold text-[#800000] text-xs w-12">Date</label>
               <div className="border border-t-[#808080] border-l-[#808080] border-r-white border-b-white bg-white px-1.5 py-0.5 shadow-inner">
-                <input
-                  type="text"
+                <SlashDateInput
                   value={vrDateStr}
                   onChange={(e) => setVrDateStr(e.target.value)}
                   onBlur={handleDateBlur}

@@ -1,4 +1,5 @@
 'use client';
+import SlashDateInput from '@/components/SlashDateInput';
 
 import React, { useState, useEffect } from 'react';
 import { useWindowActive } from '@/components/MdiWindow';
@@ -271,8 +272,7 @@ export default function HolidayForm({ onClose, holidays = [], publications = [] 
             {/* 1. Date Box (Masked style) */}
             <div>
               <div className="border border-t-[#808080] border-l-[#808080] border-r-white border-b-white bg-white p-1 inline-block w-40">
-                <input 
-                  type="text" 
+                <SlashDateInput 
                   value={holidayDate}
                   onChange={(e) => setHolidayDate(e.target.value)}
                   className="w-full text-xs font-mono font-black text-black outline-none tracking-wider"

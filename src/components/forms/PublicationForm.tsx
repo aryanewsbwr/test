@@ -1,4 +1,5 @@
 'use client';
+import SlashDateInput from '@/components/SlashDateInput';
 
 import { fetchRateTables } from '@/lib/rateTables';
 import { useWindowActive } from '@/components/MdiWindow';
@@ -1235,8 +1236,7 @@ export default function PublicationForm({
             <div className="flex items-center gap-2 px-3 py-1 bg-amber-50 border border-amber-300 rounded-xs text-xs font-bold text-amber-950 shadow-xs">
               <span className="text-amber-900">📅 Effective Date (लागू दिनांक):</span>
               <div className="border border-t-[#808080] border-l-[#808080] border-r-white border-b-white bg-white px-1.5 py-0.5 shadow-inner">
-                <input 
-                  type="text" 
+                <SlashDateInput 
                   value={rateChangeEffDate} 
                   onChange={(e) => setRateChangeEffDate(e.target.value)}
                   onBlur={() => setRateChangeEffDate(formatDateDisplay(rateChangeEffDate))}
@@ -1555,8 +1555,7 @@ export default function PublicationForm({
               <div className="flex items-center gap-2">
                 <label className="font-bold text-[#800000] text-xs">Date</label>
                 <div className="border border-t-[#808080] border-l-[#808080] border-r-white border-b-white bg-white px-1 py-0.5 shadow-inner">
-                  <input 
-                    type="text" 
+                  <SlashDateInput 
                     value={pubDisFromDate}
                     onChange={(e) => setPubDisFromDate(e.target.value)}
                     onBlur={() => setPubDisFromDate(formatDateDisplay(pubDisFromDate))}
@@ -1709,8 +1708,7 @@ export default function PublicationForm({
                 <div className="flex items-center gap-2">
                   <label className="font-bold text-[#800000]">From</label>
                   <div className="border border-t-[#808080] border-l-[#808080] border-r-white border-b-white bg-white px-1.5 py-0.5 shadow-inner">
-                    <input 
-                      type="text" 
+                    <SlashDateInput 
                       value={pubDisFromDate}
                       onChange={(e) => setPubDisFromDate(e.target.value)}
                       onBlur={() => setPubDisFromDate(formatDateDisplay(pubDisFromDate))}

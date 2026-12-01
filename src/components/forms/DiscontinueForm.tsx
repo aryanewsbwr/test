@@ -1,4 +1,5 @@
 'use client';
+import SlashDateInput from '@/components/SlashDateInput';
 
 import { fyLabel } from '@/lib/financialYear';
 import { useWindowActive } from '@/components/MdiWindow';
@@ -510,8 +511,7 @@ export default function DiscontinueForm({
             <div className="flex items-center gap-2">
               <label className="font-bold text-[#800000] text-xs">Date</label>
               <div className="border border-t-[#808080] border-l-[#808080] border-r-white border-b-white bg-white px-1 py-0.5 shadow-inner">
-                <input 
-                  type="text" 
+                <SlashDateInput 
                   value={entryDate}
                   onChange={(e) => setEntryDate(e.target.value)}
                   className="w-24 text-center font-mono font-bold text-black outline-none bg-transparent"
@@ -785,8 +785,7 @@ export default function DiscontinueForm({
               <div className="flex items-center gap-2">
                 <label className="font-bold text-[#800000]">From</label>
                 <div className="border border-t-[#808080] border-l-[#808080] border-r-white border-b-white bg-white px-1.5 py-0.5 shadow-inner">
-                  <input 
-                    type="text" 
+                  <SlashDateInput 
                     value={fromDate}
                     onChange={(e) => setFromDate(e.target.value)}
                     onBlur={() => setFromDate(formatDateDisplay(fromDate))}
@@ -799,8 +798,7 @@ export default function DiscontinueForm({
               <div className="flex items-center gap-2">
                 <label className="font-bold text-[#800000]">To</label>
                 <div className={`border border-t-[#808080] border-l-[#808080] border-r-white border-b-white px-1.5 py-0.5 shadow-inner ${holdType === 'Permanent' ? 'bg-slate-200 opacity-60' : 'bg-white'}`}>
-                  <input 
-                    type="text" 
+                  <SlashDateInput 
                     value={toDate}
                     onChange={(e) => setToDate(e.target.value)}
                     onBlur={() => setToDate(formatDateDisplay(toDate))}
