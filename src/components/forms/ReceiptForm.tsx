@@ -215,6 +215,15 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
 
   // Refs for keyboard shortcuts & Enter/Tab navigation
   const customerInputRef = useRef<HTMLInputElement>(null);
+  // The bill and receipt lists open at their latest row (scroll up for older ones)
+  const billsBoxRef = useRef<HTMLDivElement>(null);
+  const receiptsBoxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      for (const box of [billsBoxRef.current, receiptsBoxRef.current]) if (box) box.scrollTop = box.scrollHeight;
+    }, 30);
+    return () => clearTimeout(t);
+  }, [customerBills, customerReceipts]);
   // After Apply the name stays (selected, so typing a new name replaces it) without opening the list
   const keepNameRef = useRef(false);
   const backToName = () => {
@@ -1740,7 +1749,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
               <span className="border-r border-black">Month</span>
               <span>Bill Amt.</span>
             </div>
-            <div className="flex-1 bg-white overflow-y-auto text-xs font-mono text-black">
+            <div ref={billsBoxRef} className="flex-1 bg-white overflow-y-auto text-xs font-mono text-black">
               {customerBills.length > 0 ? (
                 customerBills.map((b, idx) => {
                   const bId = b.bill_no || b.bill_id || b.Bill_id;
@@ -1788,7 +1797,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
               <span className="border-r border-black">R Amt.</span>
               <span>Cash/Chq</span>
             </div>
-            <div className="flex-1 bg-white overflow-y-auto text-xs font-mono text-black">
+            <div ref={receiptsBoxRef} className="flex-1 bg-white overflow-y-auto text-xs font-mono text-black">
               {customerReceipts.length > 0 ? (
                 customerReceipts.map((r, idx) => {
                   const rid = r.rep_id || r.receipt_id || r.id;

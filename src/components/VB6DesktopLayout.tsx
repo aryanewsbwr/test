@@ -395,12 +395,12 @@ export default function VB6DesktopLayout({ user, onLogout }: VB6DesktopLayoutPro
           {/* Period and status sit here (the bottom bar is gone, so the windows get that space) */}
           <span
             onClick={() => setIsPeriodOpen(true)}
-            className="ml-3 px-1.5 rounded-xs border border-slate-400/60 hover:bg-blue-100 hover:text-blue-900 font-bold cursor-pointer whitespace-nowrap"
+            className="ml-2 px-1 py-0 leading-4 text-[10px] rounded-xs border border-slate-400/60 hover:bg-blue-100 hover:text-blue-900 font-semibold cursor-pointer whitespace-nowrap"
             title="Click to Change Financial Period"
           >
             📅 {currentPeriod.month} {currentPeriod.startYear}-{currentPeriod.endYear}
           </span>
-          <span className="ml-2 font-normal opacity-90 truncate hidden sm:inline">{statusMessage}</span>
+          <span className="ml-1 text-[10px] font-normal opacity-80 truncate hidden sm:inline">{statusMessage}</span>
         </div>
       </div>
 
