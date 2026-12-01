@@ -246,6 +246,16 @@ export default function ReportsForm({
   // Receipt books (Receipt Allotment): 'all' or '101-200'
   const [books, setBooks] = useState<{ collect_id: number; collector_name: string; from: number; to: number }[]>([]);
   const [selectedBook, setSelectedBook] = useState<string>('all');
+  // Receipt Number Wise: a typed receipt number range (used in place of a book; empty = the book chosen above)
+  const [recFrom, setRecFrom] = useState('');
+  const [recTo, setRecTo] = useState('');
+  const pickReceiptRange = (fromText: string, toText: string) => {
+    const a = fromText.replace(/\D/g, ''), b = toText.replace(/\D/g, '');
+    setRecFrom(a); setRecTo(b);
+    if (a && b && Number(b) >= Number(a)) setSelectedBook(`${Number(a)}-${Number(b)}`);
+    else if (a && !b) setSelectedBook(`${Number(a)}-${Number(a)}`);
+    else if (!a && !b) setSelectedBook('all');
+  };
   // One-day reports (Daily Quantity): today unless changed
   // Daily Quantity: newspapers, magazines or both
   const [paperKind, setPaperKind] = useState<'newspaper' | 'magazine' | 'all'>('newspaper');
@@ -1118,7 +1128,7 @@ export default function ReportsForm({
             {isTable && tableFilters.includes('collector') && (
               <div className="flex items-center">
                 <label className="w-28 font-bold text-[#000080] shrink-0">Collector</label>
-                <select value={selectedCollector} onChange={e => { setSelectedCollector(e.target.value); setSelectedBook('all'); }} className="flex-1 px-2 py-1 border border-[#7F9DB9] bg-white text-black font-bold outline-none">
+                <select value={selectedCollector} onChange={e => { setSelectedCollector(e.target.value); setSelectedBook('all'); setRecFrom(''); setRecTo(''); }} className="flex-1 px-2 py-1 border border-[#7F9DB9] bg-white text-black font-bold outline-none">
                   <option value="all">-- All Collectors --</option>
                   {[...collectors].sort((a, b) => a.name.localeCompare(b.name)).map(c => <option key={c.collect_id} value={c.collect_id}>{c.name}</option>)}
                 </select>
@@ -1127,12 +1137,24 @@ export default function ReportsForm({
             {isTable && tableFilters.includes('book') && (
               <div className="flex items-center">
                 <label className="w-28 font-bold text-[#000080] shrink-0">रसीद बुक</label>
-                <select value={selectedBook} onChange={e => setSelectedBook(e.target.value)} className="flex-1 px-2 py-1 border border-[#7F9DB9] bg-white text-black font-bold outline-none">
+                <select value={selectedBook} onChange={e => { setSelectedBook(e.target.value); const m = e.target.value.match(/^(\d+)-(\d+)$/); setRecFrom(m ? m[1] : ''); setRecTo(m ? m[2] : ''); }} className="flex-1 px-2 py-1 border border-[#7F9DB9] bg-white text-black font-bold outline-none">
                   <option value="all">-- सभी बुक --</option>
                   {books.filter(b => !/^\d+$/.test(selectedCollector) || b.collect_id === Number(selectedCollector)).map(b => (
                     <option key={`${b.collect_id}-${b.from}-${b.to}`} value={`${b.from}-${b.to}`}>{b.from} से {b.to}{b.collector_name ? ` (${b.collector_name})` : ''}</option>
                   ))}
+                  {/^\d+-\d+$/.test(selectedBook) && !books.some(b => `${b.from}-${b.to}` === selectedBook) && (
+                    <option value={selectedBook}>{selectedBook.replace('-', ' से ')} (टाइप किया)</option>
+                  )}
                 </select>
+              </div>
+            )}
+            {isTable && tableFilters.includes('book') && (
+              // Any receipt number range (part of a book, or across books): its receipts and their total
+              <div className="flex items-center gap-1">
+                <label className="w-28 font-bold text-[#000080] shrink-0">रसीद नं.</label>
+                <input value={recFrom} onChange={e => pickReceiptRange(e.target.value, recTo)} inputMode="numeric" placeholder="से" className="w-24 px-1.5 py-1 border border-[#7F9DB9] bg-white font-bold font-mono" />
+                <span className="font-bold">–</span>
+                <input value={recTo} onChange={e => pickReceiptRange(recFrom, e.target.value)} inputMode="numeric" placeholder="तक" className="w-24 px-1.5 py-1 border border-[#7F9DB9] bg-white font-bold font-mono" />
               </div>
             )}
             {isTable && tableFilters.includes('publisher') && (
