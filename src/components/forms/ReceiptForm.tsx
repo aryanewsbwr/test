@@ -7,7 +7,7 @@ import { isClosedCustomer, wantsClosed } from '@/lib/closedCustomer';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useWindowActive } from '@/components/MdiWindow';
 import { supabase } from '@/lib/supabaseClient';
-import { fySuffix, previousFySuffix } from '@/lib/financialYear';
+import { fySuffix } from '@/lib/financialYear';
 import { receiptBookWarning } from '@/lib/receiptBooks';
 import { Customer, Region } from '@/lib/types';
 import { sushaToUnicode } from '@/lib/transliteration';
@@ -628,50 +628,9 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
             dis_amt: disAmt
           };
         });
-      } else {
-        // Fallback to 20252026
-        const [b25Res, items25Res] = await Promise.all([
-          supabase
-            .from(`billno${previousFySuffix()}`)
-            .select('*')
-            .eq('customer_id', cust.customer_id)
-            .order('bill_id', { ascending: true }),
-          supabase
-            .from(`bill${previousFySuffix()}`)
-            .select('bill_id, total_amt')
-            .eq('customer_id', cust.customer_id)
-        ]);
-
-        if (items25Res.data) {
-          items25Res.data.forEach((it: any) => {
-            const bid = Number(it.bill_id);
-            sumByBillId.set(bid, (sumByBillId.get(bid) || 0) + (Number(it.total_amt) || 0));
-          });
-        }
-
-        if (b25Res.data && b25Res.data.length > 0) {
-          bList = b25Res.data.map((b: any) => {
-            const bid = Number(b.Bill_id || b.bill_id);
-            const computedAmt = sumByBillId.get(bid);
-            const delAmt = Number(b.del_amt ?? b.Del_amt ?? b.Del_Amt ?? 0);
-            const disAmt = Number(b.dis_amt ?? b.Dis_amt ?? b.Dis_Amt ?? 0);
-            const finalAmt = isDuesRow(b)
-              ? Number(b.due_amt ?? b.Due_Amt ?? 0)
-              : (computedAmt ?? 0) + delAmt - disAmt;
-            return {
-              ...b,
-              bill_id: bid,
-              customer_id: b.Customer_id || b.customer_id,
-              month: b.Month || b.month,
-              year: b.Year || b.year,
-              bill_amt: finalAmt,
-              due_amt: finalAmt,
-              del_amt: delAmt,
-              dis_amt: disAmt
-            };
-          });
-        }
       }
+      // No bill this year = nothing to show. (Last year's bills were shown here before, as if they were
+      // this year's, with their total as the due: a receipt could be saved against an old bill.)
 
       // Sort customer bills strictly in chronological monthly order (Dues -> April -> May -> ... -> March)
       if (bList && bList.length > 0) {
