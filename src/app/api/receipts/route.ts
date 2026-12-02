@@ -109,11 +109,12 @@ export async function GET(request: NextRequest) {
     if (book) {
       const from = Number(book[1]), to = Number(book[2]);
       if (!(from > 0 && to >= from && to - from <= 2000)) return NextResponse.json({ error: 'bad book range' }, { status: 400 });
-      // Only receipts whose remarks contain digits starting like this book's numbers (3690.., 3691.., ...); the exact Mal. Recp number is checked after
-      const filter = bookPrefixes(from, to).map(p => `remarks.ilike.*${p}*`).join(',');
+      // Only receipts whose Mal. Recp number starts like this book's numbers (one pattern: "manual_rep_no": "3690..");
+      // the exact number is checked after
+      const pattern = `manual_rep_no": ?"(${bookPrefixes(from, to).join('|')})[0-9]"`;
       const rows: any[] = [];
       for (let start = 0; ; start += 1000) {
-        const { data, error } = await supabase.from(table).select('remarks').or(filter).order('id').range(start, start + 999);
+        const { data, error } = await supabase.from(table).select('remarks').filter('remarks', 'match', pattern).order('id').range(start, start + 999);
         if (error) throw new Error(`Could not read receipts: ${error.message}`);
         rows.push(...(data || []));
         if (!data || data.length < 1000) break;

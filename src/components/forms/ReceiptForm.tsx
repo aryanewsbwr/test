@@ -513,7 +513,8 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
     fetch(`/api/receipts?next_manual=${m[1]}-${m[2]}`, { cache: 'no-store' })
       .then(res => res.json())
       .then(d => {
-        if (d.next) setManualRecpNo(String(d.next));
+        // Only while the box still holds the book's first number: a number typed meanwhile stays
+        if (d.next) setManualRecpNo(cur => (cur === m[1] ? String(d.next) : cur));
         else if (d.used) setMsg({ text: `बुक ${m[1]}-${m[2]} की सब रसीदें इस्तेमाल हो चुकीं (आखिरी ${d.last}) — नई बुक चुनें`, isError: true });
       })
       .catch(() => { /* the first number stays; the server still refuses a used number */ });
