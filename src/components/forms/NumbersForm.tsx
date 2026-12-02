@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Region } from '@/lib/types';
 import { displayPhones, normalizePhones } from '@/lib/phoneNumbers';
+import { printHtml } from '@/lib/bankPendingPrint';
 
 interface NumbersFormProps {
   onClose: () => void;
@@ -18,6 +19,29 @@ const numberInAddress = (c: any): string => {
   return match ? match[0] : '';
 };
 
+const esc = (v: any) => String(v ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
+
+// A4 report of what the screen shows: fixed column widths and wrapping, so no column is cut off
+function reportHtml(title: string, sub: string, cols: [string, string][], rows: string[][]): string {
+  const colgroup = cols.map(([, w]) => `<col style="width:${w}">`).join('');
+  const head = cols.map(([h]) => `<th>${esc(h)}</th>`).join('');
+  const body = rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('');
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+@page { size: A4 portrait; margin: 10mm; }
+* { box-sizing: border-box; }
+body { font-family: Arial, 'Noto Sans Devanagari', sans-serif; font-size: 11px; color: #000; margin: 0; }
+h1 { font-size: 15px; margin: 0 0 2px; }
+.sub { font-size: 11px; margin-bottom: 6px; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+th, td { border: 1px solid #555; padding: 3px 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; word-break: break-word; }
+th { background: #e6e6e6; }
+thead { display: table-header-group; }
+tr { page-break-inside: avoid; }
+.hi { font-size: 10.5px; color: #222; }
+</style></head><body><h1>आर्यन न्यूज़ एजेंसी — ${esc(title)}</h1><div class="sub">${esc(sub)}</div>
+<table><colgroup>${colgroup}</colgroup><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></body></html>`;
+}
+
 const formatWhen = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 export default function NumbersForm({ onClose, regions = [] }: NumbersFormProps) {
@@ -32,6 +56,7 @@ export default function NumbersForm({ onClose, regions = [] }: NumbersFormProps)
   const [showHistory, setShowHistory] = useState(false);
   const [history, setHistory] = useState<any[]>([]);
   const [historyNotSetUp, setHistoryNotSetUp] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   const sortedRegions = useMemo(
     () => [...regions].sort((a: any, b: any) => String(a.region_name || a.name || '').localeCompare(String(b.region_name || b.name || ''))),
@@ -169,6 +194,40 @@ export default function NumbersForm({ onClose, regions = [] }: NumbersFormProps)
     }
   };
 
+  // Print only the report on screen (the numbers list or the history), every matching row, A4
+  const printReport = () => {
+    const regionName = regionId ? (regionNames.get(Number(regionId)) || `Region #${regionId}`) : 'सब क्षेत्र';
+    const filters = [regionName, needle ? `खोज: "${search.trim()}"` : '', onlyMissing && !showHistory ? 'सिर्फ बिना नंबर वाले' : ''].filter(Boolean).join(' · ');
+    const printed = new Date().toLocaleString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    if (showHistory) {
+      if (!shownHistory.length) { setMsg({ text: 'छापने के लिए कोई बदलाव नहीं', bad: true }); return; }
+      printHtml(reportHtml('ग्राहक नंबर बदलाव (History)', `${filters} · ${shownHistory.length} बदलाव · छापा: ${printed}`,
+        [['तारीख व समय', '15%'], ['ID', '8%'], ['ग्राहक', '27%'], ['पुराना नंबर', '18%'], ['नया नंबर', '18%'], ['किसने', '14%']],
+        shownHistory.map(h => [esc(formatWhen(h.changed_at)), `#${esc(h.customer_id)}`, esc(h.customer_name),
+          esc(displayPhones(h.old_phone) || '(कोई नंबर नहीं)'), `<b>${esc(displayPhones(h.new_phone) || '(हटाया)')}</b>`, esc(h.changed_by)])));
+      return;
+    }
+    if (!filtered.length) { setMsg({ text: 'छापने के लिए कोई ग्राहक नहीं — क्षेत्र चुनें या खोजें', bad: true }); return; }
+    const unsaved = pending.length ? ` · ${pending.length} बदलाव अभी Apply नहीं हुए (छपाई में पुराने नंबर)` : '';
+    printHtml(reportHtml('ग्राहक नंबर', `${filters} · ${filtered.length} ग्राहक · छापा: ${printed}${unsaved}`,
+      [['ID', '9%'], ['ग्राहक', '41%'], ['क्षेत्र', '20%'], ['नंबर', '30%']],
+      filtered.map(c => [`#${esc(c.customer_id)}`, `<b>${esc(c.name_eng)}</b>${c.name_hindi ? `<div class="hi">${esc(c.name_hindi)}</div>` : ''}`,
+        esc(regionNames.get(Number(c.region_id)) || `Region #${c.region_id}`),
+        `<b>${esc(displayPhones(c.phone))}</b>${!String(c.phone || '').trim() && numberInAddress(c) ? `<div class="hi">पते में: ${esc(numberInAddress(c))}</div>` : ''}`])));
+  };
+
+  // Ctrl+P while working in this window prints this report, not the whole screen
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'p') return;
+      if (!rootRef.current?.contains(document.activeElement)) return;
+      e.preventDefault();
+      printReport();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   // Enter moves down the list, so a run of numbers can be typed without the mouse
   const focusNextRow = (e: React.KeyboardEvent<HTMLInputElement>, index: number) => {
     if (e.key !== 'Enter') return;
@@ -177,7 +236,8 @@ export default function NumbersForm({ onClose, regions = [] }: NumbersFormProps)
   };
 
   return (
-    <div className="d2-window relative w-full max-w-[1000px] self-stretch min-h-0 bg-[#ECE9D8] border-2 border-t-white border-l-white border-r-[#404040] border-b-[#404040] shadow-2xl flex flex-col font-tahoma overflow-hidden">
+    // At most the screen's height: only the list scrolls, the search and the buttons stay in view
+    <div ref={rootRef} tabIndex={-1} className="d2-window relative w-full max-w-[1000px] self-stretch min-h-0 max-h-[calc(100dvh-110px)] outline-none bg-[#ECE9D8] border-2 border-t-white border-l-white border-r-[#404040] border-b-[#404040] shadow-2xl flex flex-col font-tahoma overflow-hidden">
       <div className="d2-title shrink-0 bg-gradient-to-r from-[#0A246A] to-[#A6CAF0] px-2 py-1 flex items-center justify-between">
         <span className="font-bold text-sm text-white">Customer Numbers</span>
         <button onClick={onClose} className="w-5 h-4 bg-[#ECE9D8] border border-[#808080] text-[10px] font-bold flex items-center justify-center hover:bg-red-600 hover:text-white cursor-pointer">✕</button>
@@ -306,6 +366,13 @@ export default function NumbersForm({ onClose, regions = [] }: NumbersFormProps)
             className="px-4 py-1 bg-white hover:bg-blue-50 text-blue-900 border border-slate-400 font-bold cursor-pointer"
           >
             {showHistory ? 'Back to Numbers' : 'History'}
+          </button>
+          <button
+            onClick={printReport}
+            title="जो सूची दिख रही है वही छपेगी (Ctrl+P)"
+            className="px-4 py-1 bg-white hover:bg-blue-50 text-black border border-slate-400 font-bold cursor-pointer"
+          >
+            🖨 Print
           </button>
           <button
             onClick={handleApply}
