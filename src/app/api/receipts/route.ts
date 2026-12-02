@@ -3,7 +3,7 @@ import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { fySuffix } from '@/lib/financialYear';
 import { currentUser } from '@/lib/auth';
 import { refreshBalances } from '@/lib/refreshBalances';
-import { manualNoOf, receiptProblem } from '@/lib/receiptSave';
+import { bookPrefixes, manualNoOf, nextInBook, receiptProblem } from '@/lib/receiptSave';
 import { oldMonth } from '@/lib/oldSoftwareExport';
 import { monthCode } from '@/lib/backupTables';
 
@@ -103,6 +103,23 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const customerIdStr = searchParams.get('customer_id');
     const table = `receipt${fySuffix()}`;
+
+    // The next unused Mal. Recp number in a receipt book: ?next_manual=36901-37200
+    const book = (searchParams.get('next_manual') || '').match(/^(\d+)\s*-\s*(\d+)$/);
+    if (book) {
+      const from = Number(book[1]), to = Number(book[2]);
+      if (!(from > 0 && to >= from && to - from <= 2000)) return NextResponse.json({ error: 'bad book range' }, { status: 400 });
+      // Only receipts whose remarks contain digits starting like this book's numbers (3690.., 3691.., ...); the exact Mal. Recp number is checked after
+      const filter = bookPrefixes(from, to).map(p => `remarks.ilike.*${p}*`).join(',');
+      const rows: any[] = [];
+      for (let start = 0; ; start += 1000) {
+        const { data, error } = await supabase.from(table).select('remarks').or(filter).order('id').range(start, start + 999);
+        if (error) throw new Error(`Could not read receipts: ${error.message}`);
+        rows.push(...(data || []));
+        if (!data || data.length < 1000) break;
+      }
+      return NextResponse.json({ from, to, ...nextInBook(from, to, rows.map(r => manualNoOf(r.remarks))) });
+    }
 
     // The Receipt screen's customer, in ONE call: bills, bill line amounts and receipts. Any read
     // that fails fails the whole call (a missing receipt list would show the full bills as due).

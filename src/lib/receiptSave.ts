@@ -15,6 +15,31 @@ export type ReceiptInput = {
   manual_rep_no?: any;
 };
 
+/**
+ * The next Mal. Recp number to use in a receipt book (from-to): one after the highest number already
+ * used in that book, or the book's first number when none is used; null when the book is used up.
+ */
+export function nextInBook(from: number, to: number, usedNumbers: string[]): { next: number | null; used: number; last: number | null } {
+  let last: number | null = null;
+  let used = 0;
+  for (const u of usedNumbers) {
+    if (!/^\d+$/.test(u)) continue;
+    const n = Number(u);
+    if (n < from || n > to) continue;
+    used++;
+    if (last === null || n > last) last = n;
+  }
+  const next = last === null ? from : last + 1;
+  return { next: next > to ? null : next, used, last };
+}
+
+/** Text prefixes that every number from..to starts with (all but the last digit), to find them in remarks */
+export function bookPrefixes(from: number, to: number): string[] {
+  const out = new Set<string>();
+  for (let n = from; n <= to && out.size < 200; n++) out.add(String(n).slice(0, -1) || String(n));
+  return [...out];
+}
+
 /** The Mal. Recp number saved in a receipt's remarks ('' when none) */
 export function manualNoOf(remarks: any): string {
   if (!remarks) return '';

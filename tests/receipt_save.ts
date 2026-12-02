@@ -37,3 +37,13 @@ eq('plain text remarks', manualNoOf('cash'), '');
 
 if (failed) { console.log(`receipt save: ${failed} FAILED`); process.exit(1); }
 console.log('receipt save: all checks passed');
+
+// The next Mal. Recp number of a book (36901-37200), as the screen fills it in
+import { bookPrefixes, nextInBook } from '../src/lib/receiptSave';
+const nb = (used: string[]) => JSON.stringify(nextInBook(36901, 37200, used));
+const eq2 = (name: string, a: any, b: any) => { const ok = a === b; if (!ok) { console.log(`FAIL ${name}: ${a}`); process.exit(1); } console.log(`ok   ${name}: ${a}`); };
+eq2('new book starts at its first number', nb([]), '{"next":36901,"used":0,"last":null}');
+eq2('next after the highest used', nb(['36901', '36903', '36902', '38142', '']), '{"next":36904,"used":3,"last":36903}');
+eq2('numbers of other books ignored', nb(['36900', '37201', '1205855']), '{"next":36901,"used":0,"last":null}');
+eq2('book used up', nb(['37200']), '{"next":null,"used":1,"last":37200}');
+eq2('prefixes cover the book', bookPrefixes(36901, 37200).join(','), Array.from({ length: 31 }, (_, i) => String(3690 + i)).join(','));

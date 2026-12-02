@@ -487,6 +487,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       setActiveBookRange(rangeStr);
       setSelectedBookRange(rangeStr);
       setManualRecpNo(String(active.receipt_from));
+      fillNextInBook(rangeStr);
       const activeIdx = sorted.findIndex(b => `${b.receipt_from} - ${b.receipt_to}` === rangeStr);
       setHighlightedBookIndex(activeIdx >= 0 ? activeIdx : sorted.length - 1);
     } else {
@@ -504,6 +505,20 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
     }
   };
 
+  // Mal. Recp starts at the next UNUSED number of the book (it was always the book's first number, which
+  // is usually already used); the book's first number is shown until the answer comes
+  const fillNextInBook = (rangeStr: string) => {
+    const m = String(rangeStr || '').match(/(\d+)\s*-\s*(\d+)/);
+    if (!m) return;
+    fetch(`/api/receipts?next_manual=${m[1]}-${m[2]}`, { cache: 'no-store' })
+      .then(res => res.json())
+      .then(d => {
+        if (d.next) setManualRecpNo(String(d.next));
+        else if (d.used) setMsg({ text: `बुक ${m[1]}-${m[2]} की सब रसीदें इस्तेमाल हो चुकीं (आखिरी ${d.last}) — नई बुक चुनें`, isError: true });
+      })
+      .catch(() => { /* the first number stays; the server still refuses a used number */ });
+  };
+
   const handleSelectBook = (rangeStr: string) => {
     setSelectedBookRange(rangeStr);
     setActiveBookRange(rangeStr);
@@ -512,6 +527,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       const parts = rangeStr.split('-').map(s => s.trim());
       if (parts[0]) {
         setManualRecpNo(parts[0]);
+        fillNextInBook(rangeStr);
       }
     }
     setTimeout(() => {
