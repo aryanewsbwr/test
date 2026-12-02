@@ -123,6 +123,54 @@ const getCurrentMonthName = () => {
   return calMonths[mIndex] || 'October';
 };
 
+// ---- Speed (Himanshu uses this screen the most): kept in memory between customers and screen opens ----
+// A customer's bills and receipts, loaded ahead while the name is still being chosen, kept for 1 minute.
+// Saving, changing or deleting a receipt forgets that customer, so they are read fresh next time.
+const LEDGER_KEEP_MS = 60_000;
+const ledgerMemory = new Map<number, { at: number; data?: any; promise: Promise<any> }>();
+function loadLedger(cid: number): Promise<any> {
+  const hit = ledgerMemory.get(cid);
+  if (hit && Date.now() - hit.at < LEDGER_KEEP_MS) return hit.promise;
+  const entry: { at: number; data?: any; promise: Promise<any> } = { at: Date.now(), promise: Promise.resolve(null) };
+  entry.promise = fetch(`/api/receipts?ledger=${cid}`, { cache: 'no-store' })
+    .then(async res => {
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || `ग्राहक #${cid} लोड नहीं हुआ`);
+      entry.data = json;
+      return json;
+    })
+    .catch(err => {
+      if (ledgerMemory.get(cid) === entry) ledgerMemory.delete(cid);
+      throw err;
+    });
+  ledgerMemory.set(cid, entry);
+  if (ledgerMemory.size > 300) ledgerMemory.delete(ledgerMemory.keys().next().value as number);
+  return entry.promise;
+}
+/** Already here and fresh: shown at once, with no loading wait at all */
+function ledgerReady(cid: number): any | null {
+  const hit = ledgerMemory.get(cid);
+  return hit?.data && Date.now() - hit.at < LEDGER_KEEP_MS ? hit.data : null;
+}
+function forgetLedger(cid: number) { ledgerMemory.delete(cid); }
+
+// Every customer (24,000+, 3 MB) for the name search: loaded once and kept for 10 minutes, not on every open
+const CUSTOMERS_KEEP_MS = 10 * 60_000;
+let customerListMemory: { at: number; promise: Promise<any[]> } | null = null;
+function loadCustomerList(): Promise<any[]> {
+  if (!customerListMemory || Date.now() - customerListMemory.at > CUSTOMERS_KEEP_MS) {
+    const entry = {
+      at: Date.now(),
+      promise: fetch('/api/customers?all=true&compact=1')
+        .then(res => res.json())
+        .then(data => expandRows(data))
+        .catch(err => { customerListMemory = null; throw err; })
+    };
+    customerListMemory = entry;
+  }
+  return customerListMemory.promise;
+}
+
 export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormProps) {
   const windowActive = useWindowActive();
   const now = new Date();
@@ -345,6 +393,16 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
     };
   }, [isLoadingHistory, isSaving]);
 
+  // Load ahead the customer highlighted in the name list, so Enter shows them at once
+  useEffect(() => {
+    if (!isCustomerDropdownOpen) return;
+    const c: any = filteredCustomerSuggestions[highlightedCustomerIndex] || filteredCustomerSuggestions[0];
+    const cid = Number(c?.customer_id);
+    if (!cid || ledgerReady(cid)) return;
+    const t = setTimeout(() => { loadLedger(cid).catch(() => { /* shown when chosen */ }); }, filteredCustomerSuggestions.length <= 3 ? 0 : 120);
+    return () => clearTimeout(t);
+  }, [isCustomerDropdownOpen, filteredCustomerSuggestions, highlightedCustomerIndex]);
+
   // 1. Initial Load: Next Receipt Number, Customers, Regions, Collectors & Allotments
   useEffect(() => {
     // Automatically open and focus Collection Name dropdown immediately on mount
@@ -392,11 +450,9 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       })
       .catch(() => {});
 
-    // Load every customer (24,000+) from the database for search as you type
-    fetch('/api/customers?all=true&compact=1')
-      .then(res => res.json())
-      .then(data => {
-        const list = expandRows(data);
+    // Every customer (24,000+) for search as you type: from memory when this screen was open in the last 10 minutes
+    loadCustomerList()
+      .then(list => {
         if (list.length) setAllCustomers(list);
       })
       .catch(() => {});
@@ -632,16 +688,14 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
     setPriorCreditBal(0);
     setNarration('');
 
-    // Fetch Bills & Receipts
-    setIsLoadingHistory(true);
+    // Fetch Bills & Receipts: shown at once when they were loaded ahead (while the name was being chosen),
+    // otherwise the screen locks until they come (one call to the server for bills, lines and receipts)
+    const ready = ledgerReady(Number(cust.customer_id));
+    if (!ready) setIsLoadingHistory(true);
     try {
-      // 1. Fetch Bills (billno20262027 or billno20252026) along with line item amounts from bill20262027
       let bList: any[] = [];
-      // Bills, bill line amounts and receipts in ONE call to the server (was two rounds from the browser)
-      const ledgerRes = await fetch(`/api/receipts?ledger=${cust.customer_id}`, { cache: 'no-store' });
-      const ledger = await ledgerRes.json().catch(() => ({}));
+      const ledger = ready || await loadLedger(Number(cust.customer_id));
       if (seq !== loadSeq.current) return; // another customer was chosen meanwhile: this answer is old
-      if (!ledgerRes.ok) throw new Error(ledger.error || `ग्राहक #${cust.customer_id} लोड नहीं हुआ`);
       const b26Res = { data: (ledger.bills || []) as any[] };
       const items26Res = { data: (ledger.lines || []) as any[] };
 
@@ -984,14 +1038,8 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       const insertedData = [saveJson.receipt];
       const appliedReceiptNo = Number(saveJson.receipt.recp_no);
 
-      // 2. Adjust Customer Due Balance in Supabase Customer Table (cbal is minus when owed)
-      await supabase
-        .from('customer')
-        .update({ 
-          due_amount: calculatedRemainingBal,
-          cbal: -calculatedRemainingBal
-        })
-        .eq('customer_id', cid);
+      // 2. The customer's Cbal (minus when owed) was set by the server in the same call as the receipt
+      forgetLedger(cid);
 
       // 3. Compute proper sequential Rep. Id
       const createdId = insertedData && insertedData[0]?.id;
@@ -1165,6 +1213,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
 
   // A receipt for an earlier month changes the Balance of the later bills (VB6 ledger); the server works it out
   const refreshLaterBalances = async (cid: number, months: any[]): Promise<string> => {
+    forgetLedger(cid); // a receipt of this customer changed: read them fresh next time
     try {
       const res = await fetch('/api/receipts', {
         method: 'POST',

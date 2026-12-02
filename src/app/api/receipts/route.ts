@@ -80,6 +80,12 @@ export async function POST(request: NextRequest) {
         else if (!/duplicate|unique/i.test(error.message)) throw new Error(error.message);
       }
       if (!saved) throw new Error('रसीद सेव नहीं हुई, फिर से Apply करें');
+      // The customer's balance as the Receipt screen keeps it (cbal is minus when owed), in the same call
+      const bal = Number(meta.balance);
+      if (Number.isFinite(bal)) {
+        const { error: balError } = await supabase.from('customer').update({ due_amount: bal, cbal: -bal }).eq('customer_id', cid);
+        if (balError) return NextResponse.json({ ok: true, receipt: saved, note: `Cbal नहीं बदला: ${balError.message}` });
+      }
       return NextResponse.json({ ok: true, receipt: saved });
     } catch (err: any) {
       return NextResponse.json({ error: `रसीद सेव नहीं हुई: ${err.message || err}` }, { status: 500 });
