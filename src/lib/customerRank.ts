@@ -13,13 +13,11 @@ export function matchRank(c: { customer_id?: any; priority?: any; name_eng?: any
   return places.length ? Math.min(...places) : NOT_IN_NAME;
 }
 
-/** The matches put in that order (all of them ranked first, then the top ones taken) */
+/** The matches put in that order (all of them ranked first, then the top ones taken). Fast enough for every
+ * key typed: each name is lower-cased once and compared as plain text (a language-aware compare per pair took
+ * about a second for one letter, which matches thousands of customers). */
 export function rankCustomers<T extends { customer_id?: any; priority?: any; name_eng?: any; name_hindi?: any }>(list: T[], typed: string, limit = 30): T[] {
-  return list
-    .map(c => ({ c, r: matchRank(c, typed) }))
-    .sort((a, b) => a.r - b.r
-      || String(a.c.name_eng ?? '').localeCompare(String(b.c.name_eng ?? ''), 'en', { sensitivity: 'base' })
-      || Number(a.c.customer_id) - Number(b.c.customer_id))
-    .slice(0, limit)
-    .map(x => x.c);
+  const rows = list.map(c => ({ c, r: matchRank(c, typed), n: String(c.name_eng ?? '').toLowerCase(), id: Number(c.customer_id) || 0 }));
+  rows.sort((a, b) => a.r - b.r || (a.n < b.n ? -1 : a.n > b.n ? 1 : 0) || a.id - b.id);
+  return rows.slice(0, limit).map(x => x.c);
 }

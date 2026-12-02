@@ -30,7 +30,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
   const today = new Date();
   const [from, setFrom] = useState(isoDay(new Date(today.getTime() - 7 * 86400000)));
   const [to, setTo] = useState(isoDay(today));
-  const [show, setShow] = useState<'pending' | 'all' | 'ok' | 'norec' | 'out'>('pending');
+  const [show, setShow] = useState<'pending' | 'all' | 'ok' | 'norec' | 'out'>('all'); // सब first (Rahul, 2 Dec 2026)
   // Confirmed credits ticked for a UPI receipt, and the ones held back as maybe already receipted
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   // Who makes UPI receipts ('claude' = Himanshu, 'app' = this website); the preview dialog
