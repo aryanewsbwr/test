@@ -1776,8 +1776,10 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
                     {filteredCustomerSuggestions.map((cust, idx) => {
                       const isHighlighted = idx === highlightedCustomerIndex;
                       return (
-                        <div 
+                        <div
                           key={cust.customer_id}
+                          // The arrow keys move the highlight: the list scrolls to keep it in view
+                          ref={(el) => { if (isHighlighted && el) el.scrollIntoView({ block: 'nearest' }); }}
                           onClick={() => handleSelectCustomer(cust)}
                           onMouseEnter={() => setHighlightedCustomerIndex(idx)}
                           className={`px-2.5 py-1.5 cursor-pointer font-bold border-b border-slate-100 flex items-center justify-between text-xs ${
