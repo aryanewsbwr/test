@@ -10,7 +10,7 @@
     "lint": "next lint",
     "test:restore": "npx tsx tests/restore_roundtrip.ts && npx tsx tests/export_app_changes.ts",
     "verify:restore": "npx tsx scripts/verify_restore.ts",
-    "test:ledger": "npx tsx tests/bill_ledger.ts && npx tsx tests/bill_engine.ts && npx tsx tests/later_balance.ts && npx tsx tests/bill_remove.ts",
+    "test:ledger": "npx tsx tests/bill_ledger.ts && npx tsx tests/bill_engine.ts && npx tsx tests/later_balance.ts && npx tsx tests/bill_remove.ts && npx tsx tests/receipt_save.ts",
     "test:hindi": "npx tsx tests/hindi_names.ts",
     "test:fonts": "npx tsx tests/font_trim.ts && npx tsx tests/compact_rows.ts",
     "test:dates": "npx tsx tests/date_input.ts && npx tsx tests/slash_date.ts",

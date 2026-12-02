@@ -161,6 +161,13 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
   const [customerBills, setCustomerBills] = useState<any[]>([]);
   const [customerReceipts, setCustomerReceipts] = useState<any[]>([]);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  // The customer whose bills and receipts are on screen ('' while loading): Apply saves only for them
+  const [loadedFor, setLoadedFor] = useState('');
+  // Each load / search gets a turn number; an answer that comes back after a newer one started is thrown away
+  const loadSeq = useRef(0);
+  const searchSeq = useRef(0);
+  // One paper receipt (same Mal. Recp no.) for two customers: ticked by hand, cleared after each save
+  const [sameSlip, setSameSlip] = useState(false);
   const [selectedBillId, setSelectedBillId] = useState<string | number | null>(null);
 
   // Control Section States
@@ -305,6 +312,38 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
     const activeFyMonths = ALL_FY_MONTHS.slice(0, Math.min(12, Math.max(1, elapsedCount)));
     return ['Dues', ...activeFyMonths];
   }, [receiptDate]);
+
+  // The months this customer has a bill for, in bill order: the only months a receipt can be saved for
+  const billMonths = useMemo(() => {
+    const out: string[] = [];
+    for (const b of customerBills) {
+      const m = normalizeMonthName(b.month || b.Month);
+      if (!out.includes(m)) out.push(m);
+    }
+    return out;
+  }, [customerBills]);
+
+  // One lower-case text per customer, made once, so each key typed in the name searches it quickly
+  const searchIndex = useMemo(() => allCustomers.map(c => [c, [
+    c.name_eng, c.name_hindi, c.add1, c.add2, c.phone, c.customer_id, c.priority
+  ].map(v => String(v ?? '').toLowerCase()).join('\u0001')] as [Customer, string]), [allCustomers]);
+
+  // The lock: while a customer loads or a receipt saves, every key is thrown away (Esc still closes),
+  // so fast typing can't go into the wrong box or press Apply for the wrong customer
+  useEffect(() => {
+    if (!isLoadingHistory && !isSaving) return;
+    const swallow = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', swallow, true);
+    window.addEventListener('keypress', swallow, true);
+    return () => {
+      window.removeEventListener('keydown', swallow, true);
+      window.removeEventListener('keypress', swallow, true);
+    };
+  }, [isLoadingHistory, isSaving]);
 
   // 1. Initial Load: Next Receipt Number, Customers, Regions, Collectors & Allotments
   useEffect(() => {
@@ -456,20 +495,21 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
     }
 
     const q = query.toLowerCase().trim();
-    let matches = allCustomers.filter(c => 
-      String(c.name_eng || '').toLowerCase().includes(q) ||
-      String(c.name_hindi || '').toLowerCase().includes(q) ||
-      String(c.add1 || '').toLowerCase().includes(q) ||
-      String(c.add2 || '').toLowerCase().includes(q) ||
-      String(c.phone || '').includes(q) ||
-      String(c.customer_id || '').includes(q) ||
-      String(c.priority || '').includes(q)
-    ).filter(c => wantsClosed(query) || !isClosedCustomer(c.name_eng)).slice(0, 30);
+    const turn = ++searchSeq.current;
+    const matches0: Customer[] = [];
+    for (const [c, text] of searchIndex) {
+      if (text.includes(q) && (wantsClosed(query) || !isClosedCustomer(c.name_eng))) {
+        matches0.push(c);
+        if (matches0.length >= 30) break;
+      }
+    }
+    let matches: any[] = matches0;
 
     // If local in-memory array doesn't have matches (e.g. before initial load completes), query backend API directly
     if (matches.length === 0) {
       try {
         const res = await fetch(`/api/customers?search=${encodeURIComponent(q)}&limit=30`);
+        if (turn !== searchSeq.current) return; // more was typed meanwhile: that search's list counts
         if (res.ok) {
           const data = await res.json();
           if (data && data.customers && data.customers.length > 0) {
@@ -481,6 +521,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       }
     }
 
+    if (turn !== searchSeq.current) return;
     // Closed customers (ZVijay...) are left out unless the search asks for them (number, or starts with z)
     if (!wantsClosed(query)) matches = matches.filter((c: any) => !isClosedCustomer(c.name_eng));
     setFilteredCustomerSuggestions(matches);
@@ -571,10 +612,17 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
     const reg = allRegions.find(r => r.region_id === cust.region_id);
     setCustomerRegion(reg ? (reg.region_name || `SR${reg.region_id}`) : (cust.region_id ? `SR${cust.region_id}` : ''));
 
-    // Reset control section fields initially
+    // Reset control section fields initially. No month (and no bill) until this customer's bills are in:
+    // a month guessed from today's date saved receipt 38142 as 'Dec' with no Bill_id.
+    const seq = ++loadSeq.current;
+    setLoadedFor('');
+    setCustomerBills([]);
+    setCustomerReceipts([]);
+    setTotalCustomerDue(0);
+    setSelectedBillId(null);
     setBillNo('');
     setYear(String(new Date().getFullYear()));
-    setMonth(getCurrentMonthName());
+    setMonth('');
     setBillAmt('');
     setManualRcpAmt('');
     setLessAmt('');
@@ -589,17 +637,13 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
     try {
       // 1. Fetch Bills (billno20262027 or billno20252026) along with line item amounts from bill20262027
       let bList: any[] = [];
-      const [b26Res, items26Res] = await Promise.all([
-        supabase
-          .from(`billno${fySuffix()}`)
-          .select('*')
-          .eq('customer_id', cust.customer_id)
-          .order('bill_id', { ascending: true }),
-        supabase
-          .from(`bill${fySuffix()}`)
-          .select('bill_id, total_amt')
-          .eq('customer_id', cust.customer_id)
-      ]);
+      // Bills, bill line amounts and receipts in ONE call to the server (was two rounds from the browser)
+      const ledgerRes = await fetch(`/api/receipts?ledger=${cust.customer_id}`, { cache: 'no-store' });
+      const ledger = await ledgerRes.json().catch(() => ({}));
+      if (seq !== loadSeq.current) return; // another customer was chosen meanwhile: this answer is old
+      if (!ledgerRes.ok) throw new Error(ledger.error || `ग्राहक #${cust.customer_id} लोड नहीं हुआ`);
+      const b26Res = { data: (ledger.bills || []) as any[] };
+      const items26Res = { data: (ledger.lines || []) as any[] };
 
       const sumByBillId = new Map<number, number>();
       if (items26Res.data) {
@@ -647,12 +691,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       // 2. Fetch this year's receipts from the database
       let rList: any[] = [];
       try {
-        const r26Res = await supabase
-          .from(`receipt${fySuffix()}`)
-          .select('*')
-          .eq('customer_id', cust.customer_id)
-          .order('id', { ascending: true });
-        if (r26Res.error) throw r26Res.error;
+        const r26Res = { data: (ledger.receipts || []) as any[] };
 
         const r26 = (r26Res.data || []).map((r: any) => {
           let parsedRemarks: any = null;
@@ -680,7 +719,8 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
         // Sort chronologically by year (2025 -> 2026), bill month (Dues, April .. March) and rep_id
         rList = [...r26].sort(compareReceipts);
       } catch (err) {
-        console.warn('Error fetching receipts:', err);
+        // Never go on without the receipts: the full bills would show (and be saved) as the due
+        throw err;
       }
 
       setCustomerReceipts(rList || []);
@@ -700,6 +740,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
         }
       }
       handleSelectMonth(pendingMonth, bList, rList, calculatedDues);
+      setLoadedFor(String(cust.customer_id));
 
       // Enter keeps the cursor in the search, with the name selected so typing starts a new search.
       // Tab or a click goes on to the Month.
@@ -712,10 +753,15 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
         }
       }, 50);
 
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error fetching customer bills/receipts:', err);
+      if (seq === loadSeq.current) {
+        setCustomerBills([]);
+        setCustomerReceipts([]);
+        setMsg({ text: `${err?.message || err} — ग्राहक फिर से चुनें`, isError: true });
+      }
     } finally {
-      setIsLoadingHistory(false);
+      if (seq === loadSeq.current) setIsLoadingHistory(false);
     }
   };
 
@@ -866,6 +912,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
 
   // 6. Save / Apply Receipt & Advance to Next Entry Instantly
   const handleApply = async () => {
+    if (isLoadingHistory || isSaving) return; // the lock: nothing is saved while a customer loads or a save runs
     if (!customerId || !customerName) {
       setMsg({ text: 'Please select a customer first.', isError: true });
       if (customerInputRef.current) customerInputRef.current.focus();
@@ -874,6 +921,16 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
     if (effectiveReceivedForDue <= 0 && numLessAmt <= 0) {
       setMsg({ text: 'Please enter a valid Manual Receipt Amount (Ml. Rcp. At.).', isError: true });
       if (manualRcpAmtRef.current) manualRcpAmtRef.current.focus();
+      return;
+    }
+    if (loadedFor !== customerId) {
+      setMsg({ text: `ग्राहक #${customerId} के बिल अभी लोड नहीं हुए — रसीद सेव नहीं हुई। ग्राहक फिर से चुनें।`, isError: true });
+      return;
+    }
+    const chosenBill = customerBills.find(b => String(b.bill_id ?? b.Bill_id) === String(billNo));
+    if (!month || !billNo || !chosenBill || normalizeMonthName(chosenBill.month || chosenBill.Month) !== normalizeMonthName(month)) {
+      setMsg({ text: `महीना ${month || '(खाली)'} का इस ग्राहक का बिल नहीं है — बिल वाला महीना चुनें`, isError: true });
+      monthSelectRef.current?.focus();
       return;
     }
     const bookWarning = receiptBookWarning(manualRecpNo, selectedBookRange);
@@ -887,14 +944,6 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
 
     try {
       const cid = parseInt(customerId, 10);
-      // Re-read the highest number so two open screens can't hand out the same receipt no
-      const { data: highestRows, error: highestErr } = await supabase
-        .from(`receipt${fySuffix()}`)
-        .select('recp_no')
-        .order('recp_no', { ascending: false })
-        .limit(1);
-      if (highestErr) throw highestErr;
-      const appliedReceiptNo = Math.max(receiptNo, (Number(highestRows?.[0]?.recp_no) || 0) + 1);
       const appliedManualNo = manualRecpNo;
 
       const metadata = {
@@ -910,9 +959,10 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       };
 
       const receiptPayload = {
-        recp_no: appliedReceiptNo,
+        recp_no: receiptNo,
         recp_date: receiptDate || defDateStr,
         customer_id: cid,
+        bill_no: billNo,
         bill_amt: numBillAmt || totalCustomerDue,
         less_amt: numLessAmt,
         mal_recp_amt: effectiveReceivedForDue,
@@ -922,14 +972,17 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
         remarks: JSON.stringify(metadata)
       };
 
-      // 1. Insert into receipt20262027
-      const { data: insertedData, error: insertErr } = await supabase
-        .from(`receipt${fySuffix()}`)
-        .insert([receiptPayload])
-        .select();
-
-      // Stop here so a receipt that was not saved never changes the customer balance
-      if (insertErr) throw insertErr;
+      // 1. Saved by the server after its checks (customer, bill of this customer and month, amount, Mal. Recp
+      // no. not used); it gives the system receipt number. A refused receipt never changes the balance.
+      const saveRes = await fetch('/api/receipts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'create', receipt: receiptPayload, metadata, same_slip: sameSlip })
+      });
+      const saveJson = await saveRes.json().catch(() => ({}));
+      if (!saveRes.ok || !saveJson.receipt) throw new Error(saveJson.error || `रसीद सेव नहीं हुई (${saveRes.status})`);
+      const insertedData = [saveJson.receipt];
+      const appliedReceiptNo = Number(saveJson.receipt.recp_no);
 
       // 2. Adjust Customer Due Balance in Supabase Customer Table (cbal is minus when owed)
       await supabase
@@ -975,10 +1028,11 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       setAllCustomers(prev => prev.map(c => c.customer_id === cid ? { ...c, due_amount: calculatedRemainingBal, cbal: -calculatedRemainingBal } : c));
       setTotalCustomerDue(calculatedRemainingBal);
 
-      const laterNote = await refreshLaterBalances(cid, [receiptPayload.month]);
-      setMsg({ 
-        text: `Receipt #${appliedReceiptNo} applied successfully! Balance: ₹${calculatedRemainingBal.toFixed(2)}${laterNote}` 
-      });
+      const doneText = `Receipt #${appliedReceiptNo} applied successfully! Balance: ₹${calculatedRemainingBal.toFixed(2)}`;
+      setMsg({ text: doneText });
+      // Later bills' Balance in the background, so the next entry need not wait for it
+      refreshLaterBalances(cid, [saveJson.receipt.month]).then(note => { if (note) setMsg({ text: doneText + note }); });
+      setSameSlip(false);
 
       // 5. Increment System Receipt No & Manual Receipt No for the next entry
       setReceiptNo(appliedReceiptNo + 1);
@@ -1006,7 +1060,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
 
     } catch (err: any) {
       console.error('Error saving receipt:', err);
-      setMsg({ text: `Error saving receipt: ${err.message || 'Database error'}`, isError: true });
+      setMsg({ text: `रसीद सेव नहीं हुई: ${err.message || 'Database error'}`, isError: true });
     } finally {
       setIsSaving(false);
     }
@@ -1813,6 +1867,15 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
             Control Section
           </div>
 
+          {/* Locked while a customer loads or a receipt saves: keys typed now are thrown away (not saved anywhere) */}
+          {(isLoadingHistory || isSaving) && (
+            <div className="absolute inset-0 z-30 flex items-center justify-center bg-yellow-100/85 border-2 border-amber-500">
+              <span className="text-base font-bold text-amber-900">
+                ⏳ {isSaving ? 'रसीद सेव हो रही है… रुकें' : `ग्राहक #${customerId} लोड हो रहा है… रुकें (अभी टाइप किया कुछ नहीं लिया जाएगा)`}
+              </span>
+            </div>
+          )}
+
           {/* Clean Ledger Grid: 5 columns aligned vertically across Row 1, Row 2, Row 3 */}
           <div className="space-y-1.5 max-w-4xl">
             {/* Control Row 1: Low Opacity for uneditable/system-locked fields */}
@@ -1872,16 +1935,16 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
                   value={month}
                   onChange={(e) => handleSelectMonth(e.target.value)}
                   onKeyDown={(e) => {
-                    const len = availableMonths.length || 1;
-                    const currentIndex = availableMonths.indexOf(month);
+                    const len = billMonths.length || 1;
+                    const currentIndex = billMonths.indexOf(month);
                     if (e.key === 'ArrowRight') {
                       e.preventDefault();
                       const nextIdx = (currentIndex + 1) % len;
-                      handleSelectMonth(availableMonths[nextIdx]);
+                      if (billMonths[nextIdx]) handleSelectMonth(billMonths[nextIdx]);
                     } else if (e.key === 'ArrowLeft') {
                       e.preventDefault();
                       const prevIdx = (currentIndex - 1 + len) % len;
-                      handleSelectMonth(availableMonths[prevIdx]);
+                      if (billMonths[prevIdx]) handleSelectMonth(billMonths[prevIdx]);
                     } else if (e.key === 'Tab' && e.shiftKey) {
                       e.preventDefault();
                       focusPrevious(monthSelectRef);
@@ -1892,7 +1955,8 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
                   }}
                   className="w-20 px-1 py-0.5 bg-white border border-t-[#808080] border-l-[#808080] border-r-white border-b-white font-bold text-[11px] leading-tight focus:outline-none focus:ring-1 focus:ring-blue-500"
                 >
-                  {availableMonths.map(m => <option key={m} value={m}>{m}</option>)}
+                  {!billMonths.includes(month) && <option value={month}>{month || '—'}</option>}
+                  {billMonths.map(m => <option key={m} value={m}>{m}</option>)}
                 </select>
               </div>
 
@@ -1977,6 +2041,10 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
             <div className="grid grid-cols-[auto_auto_auto_auto_auto] max-md:grid-cols-2 max-md:gap-y-1.5 gap-x-3 items-center">
               <div className="flex items-center gap-1">
                 <label className="font-bold text-[#000080] text-xs w-16 shrink-0 truncate">Mal. Recp</label>
+                <label title="एक ही कागज़ की रसीद (वही Mal. Recp नं.) दो ग्राहकों की हो तब टिक करें; सेव के बाद अपने आप हट जाता है" className="flex items-center gap-0.5 text-[10px] text-[#800000] whitespace-nowrap cursor-pointer order-last">
+                  <input type="checkbox" tabIndex={-1} checked={sameSlip} onChange={e => setSameSlip(e.target.checked)} />
+                  एक रसीद, दो ग्राहक
+                </label>
                 <input 
                   ref={manualRecpNoRef}
                   type="text" 
