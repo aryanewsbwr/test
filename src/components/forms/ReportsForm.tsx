@@ -271,7 +271,7 @@ export default function ReportsForm({
   // Bills show only the bills: no report heading and no page bar above them
   const isBillView = activeReport === 'bill_print_region' || activeReport === 'bill_print_single';
   useEffect(() => {
-    fetch('/api/collection-agents').then(r => r.json()).then(d => setCollectors((d.agents || []).filter((a: any) => a.name))).catch(() => {});
+    fetch('/api/collection-agents?active=1').then(r => r.json()).then(d => setCollectors((d.agents || []).filter((a: any) => a.name))).catch(() => {});
     fetch('/api/receipt-allotment').then(r => r.json()).then(d => setBooks((d.all_allotments || [])
       .map((b: any) => ({ collect_id: Number(b.collect_id) || 0, collector_name: String(b.collector_name || ''), from: Number(b.receipt_from) || 0, to: Number(b.receipt_to) || 0 }))
       // A book entered twice for the same collector shows once
@@ -1139,7 +1139,7 @@ export default function ReportsForm({
                 <label className="w-28 font-bold text-[#000080] shrink-0">रसीद बुक</label>
                 <select value={selectedBook} onChange={e => { setSelectedBook(e.target.value); const m = e.target.value.match(/^(\d+)-(\d+)$/); setRecFrom(m ? m[1] : ''); setRecTo(m ? m[2] : ''); }} className="flex-1 px-2 py-1 border border-[#7F9DB9] bg-white text-black font-bold outline-none">
                   <option value="all">-- सभी बुक --</option>
-                  {books.filter(b => !/^\d+$/.test(selectedCollector) || b.collect_id === Number(selectedCollector)).map(b => (
+                  {books.filter(b => (/^\d+$/.test(selectedCollector) ? b.collect_id === Number(selectedCollector) : collectors.some(c => c.collect_id === b.collect_id))).map(b => (
                     <option key={`${b.collect_id}-${b.from}-${b.to}`} value={`${b.from}-${b.to}`}>{b.from} से {b.to}{b.collector_name ? ` (${b.collector_name})` : ''}</option>
                   ))}
                   {/^\d+-\d+$/.test(selectedBook) && !books.some(b => `${b.from}-${b.to}` === selectedBook) && (

@@ -24,7 +24,7 @@ export default function ApplyCustomerAgentForm({ onClose }: ApplyCustomerAgentFo
   useEffect(() => {
     fetch('/api/regions').then(r => r.json()).then(d => setRegions((d.regions || [])
       .sort((a: any, b: any) => String(a.region_name || a.name).localeCompare(String(b.region_name || b.name), undefined, { numeric: true, sensitivity: 'base' })))).catch(() => {});
-    fetch('/api/collection-agents').then(r => r.json()).then(d => setAgents((d.agents || []).filter((a: any) => a.name)
+    fetch('/api/collection-agents?active=1').then(r => r.json()).then(d => setAgents((d.agents || []).filter((a: any) => a.name)
       .sort((a: any, b: any) => a.name.localeCompare(b.name)))).catch(() => {});
   }, []);
 

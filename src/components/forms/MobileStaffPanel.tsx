@@ -17,7 +17,7 @@ export default function MobileStaffPanel({ userId, isAdmin }: { userId: string; 
   useEffect(() => {
     fetch('/api/regions').then(r => r.json()).then(j => setRegions((j.regions || []).map((r: any) => ({ region_id: Number(r.region_id), region_name: String(r.region_name || r.name || r.region_id) }))
       .sort((a: any, b: any) => a.region_name.localeCompare(b.region_name, undefined, { numeric: true })))).catch(() => {});
-    fetch('/api/collection-agents').then(r => r.json()).then(j => setAgents(j.agents || [])).catch(() => {});
+    fetch('/api/collection-agents?active=1').then(r => r.json()).then(j => setAgents(j.agents || [])).catch(() => {});
   }, []);
 
   useEffect(() => {

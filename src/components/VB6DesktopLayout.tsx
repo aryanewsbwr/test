@@ -377,6 +377,24 @@ export default function VB6DesktopLayout({ user, onLogout }: VB6DesktopLayoutPro
       } else if (e.ctrlKey && e.shiftKey && (e.key === 'r' || e.key === 'R')) {
         e.preventDefault();
         setActiveWindow('receipts');
+      } else if (e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey) {
+        // Alt + the underlined letter opens that menu: Master, Transaction, Process, Reports, To(o)ls, Exit
+        const menu = ({ m: 'master', t: 'trans', p: 'process', r: 'reports', o: 'tools', e: 'exit' } as Record<string, string>)[e.key.toLowerCase()];
+        if (!menu || isPeriodOpen || backupModalMode !== null) return;
+        const open = () => {
+          if (menu !== 'exit') { setActiveMenu(menu); return; }
+          setActiveMenu(null);
+          if (confirm('Are you sure you want to exit Aryan News Software?')) setIsPeriodOpen(true);
+        };
+        // Alt+P and Alt+E are also buttons on some screens (Print, Exit): inside such a screen its own
+        // button wins, and the menu opens only when the screen did nothing with the key
+        const inWindow = (document.activeElement as HTMLElement | null)?.closest?.('.mdi-win');
+        if (inWindow && (menu === 'process' || menu === 'exit')) {
+          setTimeout(() => { if (!e.defaultPrevented) open(); }, 0);
+          return;
+        }
+        e.preventDefault();
+        open();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -703,7 +721,7 @@ export default function VB6DesktopLayout({ user, onLogout }: VB6DesktopLayoutPro
             onClick={() => setActiveMenu(activeMenu === 'tools' ? null : 'tools')}
             className={`px-2 py-0.5 hover:bg-[#316AC5] hover:text-white cursor-pointer ${activeMenu === 'tools' ? 'bg-[#316AC5] text-white' : 'text-black'}`}
           >
-            <u>T</u>ools
+            T<u>o</u>ols
           </button>
           {activeMenu === 'tools' && (
             <div className="absolute top-full left-0 min-w-[320px] bg-[#ECE9D8] vb-box-outset shadow-2xl z-50 py-1 flex flex-col text-black text-xs">

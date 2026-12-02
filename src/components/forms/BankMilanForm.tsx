@@ -74,7 +74,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    fetch('/api/collection-agents').then(r => r.json()).then(d => setAgents(d.agents || [])).catch(() => {});
+    fetch('/api/collection-agents?active=1').then(r => r.json()).then(d => setAgents(d.agents || [])).catch(() => {});
     allCustomers().then(setAll).catch(() => {});
   }, []);
   useEffect(() => {

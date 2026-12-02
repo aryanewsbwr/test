@@ -201,7 +201,8 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
   // until the books have loaded, or if none are found, everyone is shown
   const collectors = useMemo(() => {
     const withBooks = new Set(allotments.map(a => (a.collector_name || '').trim().toLowerCase()));
-    const active = allCollectors.filter(c => withBooks.has((c.name || '').trim().toLowerCase()));
+    // ... and never a closed one (name starting with Z)
+    const active = allCollectors.filter(c => withBooks.has((c.name || '').trim().toLowerCase()) && !isClosedCustomer(c.name));
     return active.length ? active : allCollectors;
   }, [allCollectors, allotments]);
   const [activeBookRange, setActiveBookRange] = useState('');

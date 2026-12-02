@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { refuseWithout } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { fySuffix } from '@/lib/financialYear';
+import { isClosedCustomer } from '@/lib/closedCustomer';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,10 +16,24 @@ const toAgent = (row: any) => ({
   mobile: row.mobile || ''
 });
 
-export async function GET() {
+// ?active=1: only collectors still working - the name does not start with Z (closed, like closed customers)
+// and a receipt book is allotted to them this year. ?open=1: only the Z rule (for allotting a new book).
+// Without either: everyone (the Collection Agent master, where closed ones can still be edited).
+export async function GET(req: NextRequest) {
+  const { searchParams } = new URL(req.url);
   const { data, error } = await supabaseAdmin.from('collect').select('*').order('Collect_id', { ascending: true });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ agents: (data || []).map(toAgent) });
+  let agents = (data || []).map(toAgent);
+  if (searchParams.get('active') === '1' || searchParams.get('open') === '1') agents = agents.filter(a => a.name && !isClosedCustomer(a.name));
+  if (searchParams.get('active') === '1') {
+    const { data: books, error: bookError } = await supabaseAdmin.from(`receiptissue${fySuffix()}`).select('Collect_id').limit(10000);
+    // If the books can't be read, the Z rule alone still applies
+    if (!bookError) {
+      const withBook = new Set((books || []).map((b: any) => Number(b.Collect_id)));
+      agents = agents.filter(a => withBook.has(Number(a.collect_id)));
+    }
+  }
+  return NextResponse.json({ agents });
 }
 
 export async function POST(req: NextRequest) {

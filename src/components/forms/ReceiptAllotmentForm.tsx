@@ -3,6 +3,7 @@ import SlashDateInput from '@/components/SlashDateInput';
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useWindowActive } from '@/components/MdiWindow';
+import { isClosedCustomer } from '@/lib/closedCustomer';
 import { ChevronDown, Plus, Trash2, CheckCircle2, AlertCircle } from 'lucide-react';
 
 interface ReceiptAllotmentFormProps {
@@ -86,7 +87,8 @@ export default function ReceiptAllotmentForm({ onClose }: ReceiptAllotmentFormPr
         }
         setAllAllotments(rawAll);
         if (data.collectors && data.collectors.length > 0) {
-          const sortedCols = [...data.collectors].sort((a, b) => 
+          // Closed collectors (name starting with Z) are left out; one without a book still shows, to get one
+          const sortedCols = [...data.collectors].filter((c: any) => !isClosedCustomer(c.name)).sort((a, b) => 
             (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' })
           );
           setCollectors(sortedCols);
