@@ -2,6 +2,7 @@
 import { oldMonth } from '@/lib/oldSoftwareExport';
 import SlashDateInput from '@/components/SlashDateInput';
 import { expandRows } from '@/lib/compactRows';
+import { rankCustomers } from '@/lib/customerRank';
 import { isClosedCustomer, wantsClosed } from '@/lib/closedCustomer';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -570,14 +571,12 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
 
     const q = query.toLowerCase().trim();
     const turn = ++searchSeq.current;
-    const matches0: Customer[] = [];
+    const found: Customer[] = [];
     for (const [c, text] of searchIndex) {
-      if (text.includes(q) && (wantsClosed(query) || !isClosedCustomer(c.name_eng))) {
-        matches0.push(c);
-        if (matches0.length >= 30) break;
-      }
+      if (text.includes(q) && (wantsClosed(query) || !isClosedCustomer(c.name_eng))) found.push(c);
     }
-    let matches: any[] = matches0;
+    // All matches ranked, then the top 30: exact ID / Pr. first, then "Ra..", "_ra..", "__ra.." (customerRank.ts)
+    let matches: any[] = rankCustomers(found, q, 30);
 
     // If local in-memory array doesn't have matches (e.g. before initial load completes), query backend API directly
     if (matches.length === 0) {
@@ -587,7 +586,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
         if (res.ok) {
           const data = await res.json();
           if (data && data.customers && data.customers.length > 0) {
-            matches = data.customers;
+            matches = rankCustomers(data.customers, q, 30);
           }
         }
       } catch (err) {

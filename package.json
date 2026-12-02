@@ -15,7 +15,7 @@
     "test:fonts": "npx tsx tests/font_trim.ts && npx tsx tests/compact_rows.ts",
     "test:dates": "npx tsx tests/date_input.ts && npx tsx tests/slash_date.ts",
     "test:bank": "npx tsx tests/bank_match.ts && npx tsx tests/name_index.ts",
-    "test:msearch": "npx tsx tests/mobile_search.ts && npx tsx tests/closed_customer.ts",
+    "test:msearch": "npx tsx tests/mobile_search.ts && npx tsx tests/closed_customer.ts && npx tsx tests/customer_rank.ts",
     "test:paytm": "npx tsx tests/paytm_csv.ts"
   },
   "dependencies": {
