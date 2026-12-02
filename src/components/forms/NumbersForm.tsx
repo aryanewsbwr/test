@@ -65,7 +65,9 @@ export default function NumbersForm({ onClose, regions = [] }: NumbersFormProps)
       const el = rootRef.current;
       if (!el) return;
       const top = el.getBoundingClientRect().top;
-      setMaxH(Math.max(260, Math.floor(window.innerHeight - top - 12)));
+      // Wide screens show windows enlarged (zoom 1.15 / 1.3), so the height is given in un-enlarged units
+      const zoom = parseFloat(getComputedStyle(el).zoom || '1') || 1;
+      setMaxH(Math.max(260, Math.floor((window.innerHeight - top - 12) / zoom)));
     };
     fit();
     // again once the window has been placed (it opens hidden while it is measured)
