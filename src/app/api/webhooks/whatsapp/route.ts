@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
-import { getSecureWhatsAppToken } from '@/lib/whatsappService';
 import { saveIncoming, saveStatus } from '@/lib/whatsappInbox';
 
 export const runtime = 'nodejs';
@@ -51,35 +50,6 @@ function verifySignature(rawBody: string, signatureHeader: string | null): boole
   const given = Buffer.from(signature, 'hex');
   const expected = Buffer.from(expectedHash, 'hex');
   return given.length === expected.length && crypto.timingSafeEqual(given, expected);
-}
-
-/**
- * Sends a free-form customer service text response within the 24-hour service window.
- */
-async function sendAutoReply(toPhone: string, text: string) {
-  const token = getSecureWhatsAppToken();
-  const phoneId = process.env.WA_PHONE_NUMBER_ID || '867112479817671';
-  const apiVersion = process.env.WA_API_VERSION || 'v25.0';
-
-  if (!token) return;
-
-  try {
-    await fetch(`https://graph.facebook.com/${apiVersion}/${phoneId}/messages`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`
-      },
-      body: JSON.stringify({
-        messaging_product: 'whatsapp',
-        to: toPhone,
-        type: 'text',
-        text: { body: text }
-      })
-    });
-  } catch (err) {
-    console.error('[WhatsApp Webhook] Auto-reply error:', err);
-  }
 }
 
 /**
@@ -161,9 +131,8 @@ export async function POST(request: NextRequest) {
                 .order('created_at', { ascending: false })
                 .limit(1);
 
-              // Auto-reply asking for payment screenshot
-              const replyText = 'धन्यवाद! 🙏 कृपया भुगतान का स्क्रीनशॉट इसी चैट में भेजें, ताकि हम आपके खाते में भुगतान दर्ज कर सकें। — आर्यन न्यूज़ एजेंसी';
-              await sendAutoReply(fromPhone, replyText);
+              // No automatic reply to the customer (Rahul, 2 Dec 2026): the tap is only noted here and shows in
+              // the WhatsApp screens; the shop answers by hand if needed
             }
           }
         }
