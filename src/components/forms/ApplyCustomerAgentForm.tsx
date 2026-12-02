@@ -24,11 +24,14 @@ export default function ApplyCustomerAgentForm({ onClose }: ApplyCustomerAgentFo
   useEffect(() => {
     fetch('/api/regions').then(r => r.json()).then(d => setRegions((d.regions || [])
       .sort((a: any, b: any) => String(a.region_name || a.name).localeCompare(String(b.region_name || b.name), undefined, { numeric: true, sensitivity: 'base' })))).catch(() => {});
+    // Every agent for the names shown (a customer may still have a closed one); only active ones to choose from
+    fetch('/api/collection-agents').then(r => r.json()).then(d => setAllAgents(d.agents || [])).catch(() => {});
     fetch('/api/collection-agents?active=1').then(r => r.json()).then(d => setAgents((d.agents || []).filter((a: any) => a.name)
       .sort((a: any, b: any) => a.name.localeCompare(b.name)))).catch(() => {});
   }, []);
+  const [allAgents, setAllAgents] = useState<any[]>([]);
 
-  const agentName = (id: string | number) => (Number(id) === -1 ? 'कोई Agent नहीं' : agents.find(a => a.collect_id === Number(id))?.name || `#${id}`);
+  const agentName = (id: string | number) => (Number(id) === -1 ? 'कोई Agent नहीं' : [...agents, ...allAgents].find(a => a.collect_id === Number(id))?.name || `#${id}`);
 
   // How many customers the choice covers, and who they are with now
   useEffect(() => {
