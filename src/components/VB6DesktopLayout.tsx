@@ -382,7 +382,8 @@ export default function VB6DesktopLayout({ user, onLogout }: VB6DesktopLayoutPro
         const menu = ({ m: 'master', t: 'trans', p: 'process', r: 'reports', o: 'tools', e: 'exit' } as Record<string, string>)[e.key.toLowerCase()];
         if (!menu || isPeriodOpen || backupModalMode !== null) return;
         const open = () => {
-          if (menu !== 'exit') { setActiveMenu(menu); return; }
+          // the same shortcut again closes the menu (as a second click does)
+          if (menu !== 'exit') { setActiveMenu(activeMenu === menu ? null : menu); return; }
           setActiveMenu(null);
           if (confirm('Are you sure you want to exit Aryan News Software?')) setIsPeriodOpen(true);
         };
