@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Region } from '@/lib/types';
 import { displayPhones, normalizePhones } from '@/lib/phoneNumbers';
 import { printHtml } from '@/lib/bankPendingPrint';
@@ -57,6 +57,23 @@ export default function NumbersForm({ onClose, regions = [] }: NumbersFormProps)
   const [history, setHistory] = useState<any[]>([]);
   const [historyNotSetUp, setHistoryNotSetUp] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  // The window reaches down to the bottom of the screen from wherever its top is (it can sit lower, or be
+  // moved), so the buttons are always in view and only the list scrolls
+  const [maxH, setMaxH] = useState<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    const fit = () => {
+      const el = rootRef.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top;
+      setMaxH(Math.max(260, Math.floor(window.innerHeight - top - 12)));
+    };
+    fit();
+    // again once the window has been placed (it opens hidden while it is measured)
+    const later = [setTimeout(fit, 120), setTimeout(fit, 500)];
+    window.addEventListener('resize', fit);
+    window.addEventListener('pointerup', fit); // after the window is dragged or resized
+    return () => { later.forEach(clearTimeout); window.removeEventListener('resize', fit); window.removeEventListener('pointerup', fit); };
+  }, []);
 
   const sortedRegions = useMemo(
     () => [...regions].sort((a: any, b: any) => String(a.region_name || a.name || '').localeCompare(String(b.region_name || b.name || ''))),
@@ -237,7 +254,7 @@ export default function NumbersForm({ onClose, regions = [] }: NumbersFormProps)
 
   return (
     // At most the screen's height: only the list scrolls, the search and the buttons stay in view
-    <div ref={rootRef} tabIndex={-1} className="d2-window relative w-full max-w-[1000px] self-stretch min-h-0 max-h-[calc(100dvh-110px)] outline-none bg-[#ECE9D8] border-2 border-t-white border-l-white border-r-[#404040] border-b-[#404040] shadow-2xl flex flex-col font-tahoma overflow-hidden">
+    <div ref={rootRef} tabIndex={-1} style={{ maxHeight: maxH ?? 'calc(100dvh - 110px)' }} className="d2-window relative w-full max-w-[1000px] self-stretch min-h-0 outline-none bg-[#ECE9D8] border-2 border-t-white border-l-white border-r-[#404040] border-b-[#404040] shadow-2xl flex flex-col font-tahoma overflow-hidden">
       <div className="d2-title shrink-0 bg-gradient-to-r from-[#0A246A] to-[#A6CAF0] px-2 py-1 flex items-center justify-between">
         <span className="font-bold text-sm text-white">Customer Numbers</span>
         <button onClick={onClose} className="w-5 h-4 bg-[#ECE9D8] border border-[#808080] text-[10px] font-bold flex items-center justify-center hover:bg-red-600 hover:text-white cursor-pointer">✕</button>
