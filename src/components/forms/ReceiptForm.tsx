@@ -511,6 +511,8 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
   const fillNextInBook = (rangeStr: string) => {
     const m = String(rangeStr || '').match(/(\d+)\s*-\s*(\d+)/);
     if (!m) return;
+    // Another book chosen: an old "this book is used up" message no longer applies
+    setMsg(prev => (prev?.text?.startsWith('बुक ') ? null : prev));
     fetch(`/api/receipts?next_manual=${m[1]}-${m[2]}`, { cache: 'no-store' })
       .then(res => res.json())
       .then(d => {
