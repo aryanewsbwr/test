@@ -223,7 +223,8 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
   const [receiptDate, setReceiptDate] = useState(defDateStr);
   const [billNo, setBillNo] = useState('');
   const [year, setYear] = useState(String(now.getFullYear()));
-  const [month, setMonth] = useState(getCurrentMonthName());
+  // Empty until a customer's bills are in (never a month guessed from today's date)
+  const [month, setMonth] = useState('');
   
   const [billAmt, setBillAmt] = useState<number | string>('');
   const [manualRcpAmt, setManualRcpAmt] = useState<number | string>('');
