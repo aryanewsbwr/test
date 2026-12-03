@@ -1209,6 +1209,7 @@ export default function CustomerForm({
         </div>
 
       </div>
+      </div>
 
       {/* Message and buttons sit below the scrolling part, so nothing shows through around them */}
       <div className="shrink-0 px-3 pb-2 bg-[#ECE9D8]">
@@ -1258,7 +1259,6 @@ export default function CustomerForm({
             🛑 <u>E</u>xit
           </button>
         </div>
-      </div>
       </div>
 
       {/* Update Paper Dialog */}
