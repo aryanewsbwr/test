@@ -42,22 +42,20 @@ export function dueListHtml(rows: any[], opts: DueListOptions, today = new Date(
     groups[groups.length - 1].rows.push(c);
   }
   if (!groups.length) groups.push({ name: opts.regionName, rows: [] });
+  // The big region name once, at the top of the region's first page; later pages repeat only the column
+  // headings. The date (top left) and page number (top right) are in the page margin of every page.
   const block = (g: { name: string; rows: any[] }) => `
-  <table class="region-block"><colgroup><col style="width:70px"><col><col style="width:40%"></colgroup>
+  <div class="region-block">
+  <div class="head"><div class="region">${esc(g.name)}</div></div>
+  <table><colgroup><col style="width:70px"><col><col style="width:40%"></colgroup>
     <thead>
-      <tr><th colspan="3" class="headcell">
-        <div class="head">
-          <div class="when">${date}</div>
-          <div class="mid"><div class="region">${esc(g.name)}</div></div>
-          <div class="meta">ग्राहक: ${g.rows.length}</div>
-        </div>
-      </th></tr>
       <tr><th class="amt">Amt.</th><th>Customer</th><th>Address</th></tr>
     </thead>
     <tbody>${g.rows.map(line).join('') || '<tr><td colspan="3" style="text-align:center">कोई बकाया नहीं</td></tr>'}
       <tr class="total"><td class="amt">${dueTotal(g.rows.map(c => c.final_balance))}</td><td colspan="2">कुल बकाया (${g.rows.length} ग्राहक)</td></tr>
     </tbody>
-  </table>`;
+  </table>
+  </div>`;
   const grand = groups.length > 1
     ? `<div class="grand">सभी क्षेत्र: ${groups.length} क्षेत्र, ${due.length} ग्राहक, कुल बकाया ${dueTotal(due.map(c => c.final_balance))}</div>`
     : '';
@@ -66,22 +64,21 @@ export function dueListHtml(rows: any[], opts: DueListOptions, today = new Date(
 <html lang="hi"><head><meta charset="utf-8">
 <title>बकाया सूची - ${esc(opts.regionName)} - ${date.replace(/\//g, '-')}</title>
 <style>
-  /* The page number sits at the bottom right, so the header stays one line */
-  @page { size: A4; margin: 8mm 14mm 10mm; @bottom-right { content: "पेज " counter(page) " / " counter(pages); font-family: 'Mangal', 'Nirmala UI', Arial, sans-serif; font-size: 11px; font-weight: 700; } }
+  /* Every page: the date top left and the page number top right, in the page margin */
+  @page { size: A4; margin: 11mm 14mm 6mm;
+    @top-left { content: "${date}"; font-family: Arial, sans-serif; font-size: 12px; font-weight: 700; vertical-align: bottom; }
+    @top-right { content: "पेज " counter(page) " / " counter(pages); font-family: 'Mangal', 'Nirmala UI', Arial, sans-serif; font-size: 12px; font-weight: 700; vertical-align: bottom; } }
   body { font-family: 'Mangal', 'Nirmala UI', 'Noto Sans Devanagari', Arial, sans-serif; color: #000; margin: 0; }
-  .head { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #000; padding-bottom: 3px; }
-  .when { flex: 1; text-align: left; font-size: 13px; font-weight: 700; }
-  .mid { text-align: center; }
-  .mid .region { font-size: 30px; font-weight: 900; line-height: 1; }
-  .meta { flex: 1; text-align: right; font-size: 13px; font-weight: 700; white-space: nowrap; }
-  th.headcell { padding: 0 0 2px; border-bottom: none; font-weight: 400; }
+  .head { text-align: center; border-bottom: 2px solid #000; padding-bottom: 2px; }
+  .head .region { font-size: 30px; font-weight: 900; line-height: 1; }
   table { width: 100%; border-collapse: collapse; margin-top: 4px; table-layout: fixed; }
   thead th { font-size: 13px; text-align: left; border-bottom: 1.5px solid #000; padding: 4px 6px; }
   thead { display: table-header-group; }
   tr { page-break-inside: avoid; }
   /* Tight rows (about 6.5 mm) so 38-40 customers fit on a page; long text stays on one line */
   td { border-bottom: 1px solid #999; padding: 2px 6px; font-size: 14px; line-height: 1.3; vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .name { font-weight: 600; }
+  /* About half as bold as before: the Hindi font has only normal and bold, so normal with a thin outline */
+  .name { font-weight: 400; -webkit-text-stroke: 0.3px #000; }
   .tag { font-size: 10px; font-weight: 400; }
   .addr { font-size: 12.5px; width: 40%; }
   .amt { width: 70px; text-align: right; font-weight: 800; font-size: 15px; }
@@ -89,7 +86,7 @@ export function dueListHtml(rows: any[], opts: DueListOptions, today = new Date(
   /* The total once, after the last customer, not repeated on every page */
   tr.total td { border-top: 2px solid #000; border-bottom: none; font-weight: 800; font-size: 15px; }
   /* A new region always starts on a new page */
-  table.region-block + table.region-block { break-before: page; page-break-before: always; }
+  .region-block + .region-block { break-before: page; page-break-before: always; }
   .grand { font-size: 16px; font-weight: 800; padding: 6px; border: 2px solid #000; }
 </style></head>
 <body>
