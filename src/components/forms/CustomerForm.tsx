@@ -720,6 +720,7 @@ export default function CustomerForm({
       priority: Number(priority)
     };
 
+    setStatus(`Saving customer #${selectedCustId || '(new)'}...`);
     try {
       // Save directly to backend API (Supabase)
       const res = await fetch('/api/customers', {
@@ -1207,14 +1208,18 @@ export default function CustomerForm({
           </div>
         </div>
 
+      </div>
+
+      {/* Message and buttons sit below the scrolling part, so nothing shows through around them */}
+      <div className="shrink-0 px-3 pb-2 bg-[#ECE9D8]">
         {status && (
-          <div className="p-1.5 bg-emerald-100 text-emerald-800 border border-emerald-400 font-bold text-center text-xs">
+          <div className={`p-1.5 font-bold text-center text-xs border ${/^Error/i.test(status) ? 'bg-red-100 text-red-800 border-red-400' : 'bg-emerald-100 text-emerald-800 border-emerald-400'}`}>
             {status}
           </div>
         )}
 
         {/* Bottom Buttons matching screenshot_05.jpg */}
-        <div className="sticky bottom-0 z-10 shrink-0 flex flex-wrap items-center justify-center gap-1.5 pt-2 border-t border-[#808080] bg-[#ECE9D8] pb-1">
+        <div className="shrink-0 flex flex-wrap items-center justify-center gap-1.5 pt-2 border-t border-[#808080] bg-[#ECE9D8] pb-1">
           <button
             onClick={handleSave}
             className="px-4 py-1 bg-[#D4F0FF] hover:bg-[#BCE5FF] border border-[#006699] text-black font-bold text-xs flex items-center gap-1 shadow-xs cursor-pointer"
@@ -1253,8 +1258,7 @@ export default function CustomerForm({
             🛑 <u>E</u>xit
           </button>
         </div>
-
-        </div>
+      </div>
       </div>
 
       {/* Update Paper Dialog */}
