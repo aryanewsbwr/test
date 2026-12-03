@@ -373,10 +373,12 @@ export default function CustomerForm({
       nameDebounceTimer.current = setTimeout(async () => {
         if (!val.trim()) {
           setNameHindi('');
+          nameDebounceTimer.current = null;
           return;
         }
         const converted = await transliterateToHindiAsync(val);
         setNameHindi(converted);
+        nameDebounceTimer.current = null; // done: Save need not wait
       }, 300);
     }
   };
@@ -707,10 +709,19 @@ export default function CustomerForm({
       setStatus('Error: Customer English Name is required.');
       return;
     }
+    // The Hindi name follows the English one a moment after typing. Saved straight after an edit, the old
+    // Hindi name went in ("व्हाट्सप्प सैंपल तवो" for "Whatsapp Sample"), so Save finishes it first.
+    let hindiName = nameHindi;
+    if (!isNameHindiManual && nameDebounceTimer.current) {
+      clearTimeout(nameDebounceTimer.current);
+      nameDebounceTimer.current = null;
+      hindiName = nameEng.trim() ? await transliterateToHindiAsync(nameEng) : '';
+      setNameHindi(hindiName);
+    }
     const updatedCust: Partial<Customer> = {
       customer_id: selectedCustId,
       name_eng: nameEng,
-      name_hindi: nameHindi,
+      name_hindi: hindiName,
       add1,
       hindi_add: hindiAdd,
       phone,
