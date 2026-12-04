@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin';
 import { fetchPublications } from '@/lib/publicationsData';
 import { cleanOrTransliterateHindi } from '@/lib/transliteration';
-import { mobileCaller } from '@/lib/mobile';
+import { refuseApp, mobileCaller } from '@/lib/mobile';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,6 +11,8 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   const caller = await mobileCaller(req);
   if (caller instanceof NextResponse) return caller;
+  const refused = refuseApp(caller, 'papers', 'write');
+  if (refused) return refused;
   try {
     const [pubs, { data: stopped }] = await Promise.all([fetchPublications(), db.from('publicationdis').select('*')]);
     const today = new Date().toISOString().slice(0, 10);

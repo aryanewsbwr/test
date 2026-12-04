@@ -4,6 +4,11 @@ import type { NextRequest, NextResponse } from 'next/server';
 export const SESSION_COOKIE = 'ana_session';
 
 const SESSION_SECONDS = 7 * 24 * 60 * 60;
+// A staff-app login (username + PIN on a phone or tablet) does not run out: it lasts until that browser's
+// data is cleared, the user is turned off, or their PIN is changed in Master > User Account
+export const APP_SESSION_SECONDS = 10 * 365 * 24 * 60 * 60;
+// The scope of a staff-app login: "app-" + the start of the PIN's hash, so a new PIN ends old logins
+export const isAppScope = (scope: string | null | undefined) => /^app-[0-9a-f]+$/.test(String(scope || ''));
 
 async function signingKey(): Promise<CryptoKey> {
   const secret = process.env.SESSION_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -25,16 +30,24 @@ function fromHex(hex: string) {
   return Uint8Array.from((hex.match(/../g) || []).map(pair => parseInt(pair, 16)));
 }
 
-export async function createSessionToken(userId: string): Promise<string> {
-  const expires = Math.floor(Date.now() / 1000) + SESSION_SECONDS;
-  const body = `${encodeURIComponent(userId)}.${expires}`;
+export interface SessionOptions { scope?: string; seconds?: number }
+
+// id.expires.signature, or id.expires.scope.signature for a staff-app login (the scope is signed too)
+export async function createSessionToken(userId: string, opts: SessionOptions = {}): Promise<string> {
+  const expires = Math.floor(Date.now() / 1000) + (opts.seconds || SESSION_SECONDS);
+  const scope = opts.scope && /^[a-z0-9-]+$/.test(opts.scope) ? opts.scope : '';
+  const body = `${encodeURIComponent(userId)}.${expires}${scope ? `.${scope}` : ''}`;
   const signature = await crypto.subtle.sign('HMAC', await signingKey(), new TextEncoder().encode(body));
   return `${body}.${toHex(signature)}`;
 }
 
-// The user id inside a valid, unexpired token, otherwise null
-export async function readSessionToken(token: string | undefined): Promise<string | null> {
-  const [encodedId, expires, signature] = (token || '').split('.');
+// The user id and scope inside a valid, unexpired token, otherwise null
+export async function readSession(token: string | undefined): Promise<{ userId: string; scope: string } | null> {
+  const parts = (token || '').split('.');
+  if (parts.length !== 3 && parts.length !== 4) return null;
+  const signature = parts[parts.length - 1];
+  const [encodedId, expires] = parts;
+  const scope = parts.length === 4 ? parts[2] : '';
   if (!encodedId || !expires || !/^[0-9a-f]{64}$/.test(signature || '')) return null;
   if (Number(expires) * 1000 <= Date.now()) return null;
 
@@ -43,12 +56,17 @@ export async function readSessionToken(token: string | undefined): Promise<strin
       'HMAC',
       await signingKey(),
       fromHex(signature),
-      new TextEncoder().encode(`${encodedId}.${expires}`)
+      new TextEncoder().encode(parts.slice(0, -1).join('.'))
     );
-    return valid ? decodeURIComponent(encodedId) : null;
+    return valid ? { userId: decodeURIComponent(encodedId), scope } : null;
   } catch {
     return null;
   }
+}
+
+// The user id inside a valid, unexpired token, otherwise null
+export async function readSessionToken(token: string | undefined): Promise<string | null> {
+  return (await readSession(token))?.userId ?? null;
 }
 
 function isHttps(req: NextRequest): boolean {
@@ -56,13 +74,13 @@ function isHttps(req: NextRequest): boolean {
   return (forwarded || req.nextUrl.protocol.replace(':', '')) === 'https';
 }
 
-export async function setSessionCookie(res: NextResponse, req: NextRequest, userId: string) {
-  res.cookies.set(SESSION_COOKIE, await createSessionToken(userId), {
+export async function setSessionCookie(res: NextResponse, req: NextRequest, userId: string, opts: SessionOptions = {}) {
+  res.cookies.set(SESSION_COOKIE, await createSessionToken(userId, opts), {
     httpOnly: true,
     sameSite: 'lax',
     secure: isHttps(req),
     path: '/',
-    maxAge: SESSION_SECONDS
+    maxAge: opts.seconds || SESSION_SECONDS
   });
 }
 

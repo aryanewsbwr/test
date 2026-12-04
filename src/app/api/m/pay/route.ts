@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
   const caller = await mobileCaller(req);
   if (caller instanceof NextResponse) return caller;
   const { user, staff } = caller;
-  if (!user.permissions?.can_collect) return NextResponse.json({ error: 'आपको पैसे जमा करने की अनुमति नहीं है' }, { status: 403 });
+  if (!caller.access.payments.write) return NextResponse.json({ error: 'आपको पैसे जमा करने की अनुमति नहीं है' }, { status: 403 });
 
   try {
     const body = await req.json().catch(() => ({}));

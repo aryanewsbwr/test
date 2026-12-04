@@ -216,7 +216,8 @@ export default function UserPermissionsForm({ onClose, hawkers = [] }: Props) {
       setStatusMsg({ text: 'कृपया यूजर आईडी (Username) दर्ज करें.', isError: true });
       return;
     }
-    if (isNewMode && !password.trim()) {
+    // A staff-app user (हॉकर / कलेक्टर) logs in with username + PIN, so needs no desktop password
+    if (isNewMode && !password.trim() && role !== 'hawker') {
       setStatusMsg({ text: 'नए यूजर के लिए पासवर्ड आवश्यक है.', isError: true });
       return;
     }
@@ -251,6 +252,8 @@ export default function UserPermissionsForm({ onClose, hawkers = [] }: Props) {
       setPassword('');
       setIsNewMode(false);
       await fetchUsers();
+      // Open the user just saved, so its Staff App panel (PIN, Read / Write) shows straight away
+      if (data.user) loadUser(data.user);
     } catch (err: any) {
       setStatusMsg({ text: `त्रुटि (Error): ${err.message}`, isError: true });
     }
@@ -418,7 +421,7 @@ export default function UserPermissionsForm({ onClose, hawkers = [] }: Props) {
                 {/* Password */}
                 <div>
                   <label className="font-bold text-[#800000] block text-[11px]">
-                    {isNewMode ? 'Password (पासवर्ड) *' : 'New Password (पासवर्ड बदलें)'}
+                    {isNewMode ? (role === 'hawker' ? 'Password (सिर्फ डेस्कटॉप के लिए, ऐप वाले को नहीं चाहिए)' : 'Password (पासवर्ड) *') : 'New Password (पासवर्ड बदलें)'}
                   </label>
                   <input 
                     type="password"
@@ -450,7 +453,7 @@ export default function UserPermissionsForm({ onClose, hawkers = [] }: Props) {
                     disabled={!isNewMode && username === 'ananews'}
                     className="w-full px-2 py-0.5 border border-t-[#808080] border-l-[#808080] border-r-white border-b-white bg-white font-bold text-black outline-none shadow-inner disabled:bg-slate-100"
                   >
-                    <option value="hawker">🚴 Hawker / Delivery Boy (हॉकर)</option>
+                    <option value="hawker">📱 Staff App — Hawker / Collector (ऐप: यूज़र नेम + पिन)</option>
                     <option value="operator">👤 Cashier / Operator (ऑपरेटर)</option>
                     <option value="billing">🧾 Billing Operator (बिलिंग स्टाफ)</option>
                     <option value="admin">👑 Full Administrator (एडमिन)</option>

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin';
 import { isDue, dueTotal } from '@/lib/dueRule';
-import { mobileCaller, canSeeRegion, regionNames, customerCard, phonesOf, balancesFor } from '@/lib/mobile';
+import { refuseApp, mobileCaller, canSeeRegion, regionNames, customerCard, phonesOf, balancesFor } from '@/lib/mobile';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,6 +10,8 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   const caller = await mobileCaller(req);
   if (caller instanceof NextResponse) return caller;
+  const refused = refuseApp(caller, 'dues', 'read');
+  if (refused) return refused;
   try {
     const regionId = Number(req.nextUrl.searchParams.get('region_id'));
     if (!regionId) return NextResponse.json({ error: 'लाइन चुनें' }, { status: 400 });

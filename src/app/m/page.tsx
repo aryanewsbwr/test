@@ -12,7 +12,11 @@ type View = 'loading' | 'login' | 'home' | 'search' | 'customer' | 'pay' | 'conf
 // What a home tile was pressed for: after the customer is picked, that screen opens
 type Intent = 'pay' | 'stop' | 'start' | 'extra' | null;
 
-interface Me { id: string; name: string; can_collect: boolean; can_stop: boolean; lines: { region_id: number; name: string }[]; today: { amount: number; count: number } }
+type Part = 'customers' | 'dues' | 'bills' | 'payments' | 'papers';
+interface Me { id: string; name: string; can_collect: boolean; can_stop: boolean; access?: Record<Part, { read: boolean; write: boolean }>; lines: { region_id: number; name: string }[]; today: { amount: number; count: number } }
+// What this user may see / do, as set in Master > User Account (an older server without it: everything seen)
+const may = (me: Me | null, part: Part, kind: 'read' | 'write' = 'read') =>
+  !!me && (me.access ? !!me.access[part]?.[kind] : kind === 'read' || (part === 'payments' ? me.can_collect : part === 'papers' ? me.can_stop : false));
 interface Card { customer_id: number; name: string; name_eng: string; region: string; region_id: number }
 interface Customer extends Card {
   address: string; phones: string[]; balance: number;
@@ -395,7 +399,7 @@ export default function MobileApp() {
         <Search onPick={c => { const then: View = intent || 'customer'; setIntent(null); setChange(null); openCustomer(c.customer_id, then); }} /></div></>, true);
     }
     case 'customer':
-      return shell(customer && <CustomerPage c={customer} canStop={me.can_stop} back={back} go={v => { setChange(null); go(v); }} />);
+      return shell(customer && <CustomerPage c={customer} canStop={may(me, 'papers', 'write')} canBill={may(me, 'bills')} showPapers={may(me, 'papers')} back={back} go={v => { setChange(null); go(v); }} />);
     case 'stop':
       return shell(customer && <StopForm c={customer} initial={change?.kind === 'stop' ? change : null} back={() => { setChange(null); back(); }} next={ch => { setChange(ch); go('change-confirm'); }} />);
     case 'start':
@@ -453,19 +457,11 @@ export default function MobileApp() {
 // --- Screens ------------------------------------------------------------------------------
 
 function Login({ onDone }: { onDone: () => void }) {
-  const [staff, setStaff] = useState<{ id: string; name: string }[]>([]);
-  const [who, setWho] = useState('');
+  // Username + 4-digit PIN (set in Master > User Account). After one login this phone / browser stays logged in.
+  const [who, setWho] = useState(() => { try { return localStorage.getItem('m_last_username') || ''; } catch { return ''; } });
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    api<{ staff: { id: string; name: string }[] }>('/api/m/staff').then(r => {
-      if (!r.ok) { setError(r.data.error || T('नाम नहीं आए')); return; }
-      setStaff(r.data.staff || []);
-      let last = ''; try { last = localStorage.getItem('m_last_user') || ''; } catch { /* private mode */ }
-      if (r.data.staff?.some(s => s.id === last)) setWho(last);
-    });
-  }, []);
   // The admin (or anyone with a website login) can open the app with username and password
   const [adminMode, setAdminMode] = useState(false);
   const [username, setUsername] = useState('');
@@ -479,12 +475,12 @@ function Login({ onDone }: { onDone: () => void }) {
     onDone();
   };
   const submit = async () => {
-    if (!who || pin.length !== 4) { setError(T('नाम चुनें और 4 अंकों का पिन डालें')); return; }
+    if (!who.trim() || pin.length !== 4) { setError(T('यूज़र नेम और 4 अंकों का पिन डालें')); return; }
     setBusy(true);
-    const r = await api('/api/m/login', { method: 'POST', body: JSON.stringify({ user_id: who, pin }) });
+    const r = await api('/api/m/login', { method: 'POST', body: JSON.stringify({ username: who.trim(), pin }) });
     setBusy(false);
     if (!r.ok) { setError(r.data.error || T('लॉगिन नहीं हुआ')); setPin(''); return; }
-    try { localStorage.setItem('m_last_user', who); } catch { /* private mode */ }
+    try { localStorage.setItem('m_last_username', who.trim()); } catch { /* private mode */ }
     onDone();
   };
   return (
@@ -510,11 +506,9 @@ function Login({ onDone }: { onDone: () => void }) {
           <button onClick={() => { setAdminMode(false); setError(''); }} className="w-full min-h-[54px] text-[19px] underline" style={{ color: C.grey }}>{T('पिन से लॉगिन')}</button>
         </div>
       ) : (<>
-      <label className="block text-[20px] font-bold mt-8 mb-2">{T('आपका नाम')}</label>
-      <select value={who} onChange={e => { setWho(e.target.value); setError(''); }} className="w-full h-[64px] rounded-2xl border-2 bg-white px-4 text-[22px]" style={{ borderColor: C.navy }}>
-        <option value="">{T('— चुनें —')}</option>
-        {staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-      </select>
+      <label className="block text-[20px] font-bold mt-8 mb-2">{T('यूज़र नेम')}</label>
+      <input value={who} onChange={e => { setWho(e.target.value); setError(''); }} autoCapitalize="none" autoCorrect="off" autoComplete="username" spellCheck={false}
+        className="w-full h-[64px] rounded-2xl border-2 bg-white px-4 text-[22px]" style={{ borderColor: C.navy }} />
       <label className="block text-[20px] font-bold mt-6 mb-3">{T('4 अंकों का पिन')}</label>
       <div className="flex justify-center gap-4 mb-5">
         {[0, 1, 2, 3].map(i => (
@@ -541,12 +535,12 @@ function Login({ onDone }: { onDone: () => void }) {
 function Home({ me, go, logout, refresh, pick, lang, setLang }: { me: Me; go: (v: View) => void; logout: () => void; refresh: () => void; pick: (i: Intent) => void; lang: 'hi' | 'en'; setLang: (l: 'hi' | 'en') => void }) {
   useEffect(() => { refresh(); }, [refresh]);
   const tiles: { icon: string; color: string; title: string; sub: string; open: () => void; show: boolean }[] = [
-    { icon: 'rupee', color: C.green, title: T('पैसे जमा'), sub: T('रसीद काटें'), open: () => pick('pay'), show: me.can_collect },
-    { icon: 'search', color: C.navy, title: T('ग्राहक खोजें'), sub: T('नाम / नंबर'), open: () => pick(null), show: true },
-    { icon: 'plus', color: C.navy, title: T('अखबार चालू'), sub: T('नया या और'), open: () => pick('start'), show: me.can_stop },
-    { icon: 'stop', color: C.orange, title: T('अखबार बंद'), sub: T('छुट्टी या हमेशा'), open: () => pick('stop'), show: me.can_stop },
-    { icon: 'list', color: C.navy, title: T('बकाया सूची'), sub: T('लाइन के हिसाब से'), open: () => go('dues'), show: true },
-    { icon: 'paper', color: C.navy, title: T('अतिरिक्त अखबार'), sub: T('एक दिन वाला'), open: () => pick('extra'), show: me.can_stop }
+    { icon: 'rupee', color: C.green, title: T('पैसे जमा'), sub: T('रसीद काटें'), open: () => pick('pay'), show: may(me, 'payments', 'write') },
+    { icon: 'search', color: C.navy, title: T('ग्राहक खोजें'), sub: T('नाम / नंबर'), open: () => pick(null), show: may(me, 'customers') },
+    { icon: 'plus', color: C.navy, title: T('अखबार चालू'), sub: T('नया या और'), open: () => pick('start'), show: may(me, 'papers', 'write') },
+    { icon: 'stop', color: C.orange, title: T('अखबार बंद'), sub: T('छुट्टी या हमेशा'), open: () => pick('stop'), show: may(me, 'papers', 'write') },
+    { icon: 'list', color: C.navy, title: T('बकाया सूची'), sub: T('लाइन के हिसाब से'), open: () => go('dues'), show: may(me, 'dues') },
+    { icon: 'paper', color: C.navy, title: T('अतिरिक्त अखबार'), sub: T('एक दिन वाला'), open: () => pick('extra'), show: may(me, 'papers', 'write') }
   ];
   return (
     <>
@@ -674,7 +668,7 @@ function BillPreview({ c, close }: { c: Customer; close: () => void }) {
   );
 }
 
-function CustomerPage({ c, canStop, back, go }: { c: Customer; canStop: boolean; back: () => void; go: (v: View) => void }) {
+function CustomerPage({ c, canStop, canBill = true, showPapers = true, back, go }: { c: Customer; canStop: boolean; canBill?: boolean; showPapers?: boolean; back: () => void; go: (v: View) => void }) {
   const phone = c.phones[0];
   const [billOpen, setBillOpen] = useState(false);
   const billText = `नमस्ते ${c.name} जी,\nआर्यन न्यूज़ एजेंसी, ब्यावर\nग्राहक नं. ${c.customer_id}\n${c.balance > 1 ? `आपका बकाया ${rupees(c.balance)} है` : c.balance < 0 ? `आपके ${rupees(c.balance)} जमा (एडवांस) हैं` : 'आपका कोई बकाया नहीं है'}${c.bill ? ` (${c.bill.month_hindi} ${c.bill.year} तक का बिल)` : ''}।\nधन्यवाद।`;
@@ -695,7 +689,7 @@ function CustomerPage({ c, canStop, back, go }: { c: Customer; canStop: boolean;
           )}
         </div>
         <div className="[.tablet_&]:col-start-2 [.tablet_&]:row-start-1"><BalanceBox balance={c.balance} /></div>
-        <div className="rounded-2xl bg-white border px-5 py-4 [.tablet_&]:col-start-1 [.tablet_&]:row-start-2" style={{ borderColor: C.line }}>
+        {showPapers && <div className="rounded-2xl bg-white border px-5 py-4 [.tablet_&]:col-start-1 [.tablet_&]:row-start-2" style={{ borderColor: C.line }}>
           <p className="text-[20px] font-bold pb-2 border-b" style={{ borderColor: C.line }}>{T('चालू अखबार')}</p>
           {c.papers.length === 0 && <p className="py-3 text-[18px]" style={{ color: C.grey }}>{T('कोई अखबार चालू नहीं')}</p>}
           {c.papers.map(p => (
@@ -704,7 +698,7 @@ function CustomerPage({ c, canStop, back, go }: { c: Customer; canStop: boolean;
               <span className="shrink-0" style={{ color: C.grey }}>{en() ? p.how.replace('रोज़', 'Daily').replace('हफ़्ते में', 'Weekly').replace('15 दिन में', 'Fortnightly').replace('3 महीने में', 'Quarterly').replace('महीने में', 'Monthly').replace('खास अंक', 'Special') : p.how}</span>
             </div>
           ))}
-        </div>
+        </div>}
         <div className="space-y-4 [.tablet_&]:col-start-2 [.tablet_&]:row-start-2">
         {c.last_payment && <p className="text-[17px]" style={{ color: C.grey }}>{en() ? 'Last payment' : 'आखिरी जमा'}: {c.last_payment.date} · {rupees(c.last_payment.amount)}{c.last_payment.receipt_no ? ` · ${en() ? 'Receipt' : 'रसीद'} ${c.last_payment.receipt_no}` : ''}</p>}
         {c.can_collect && <BigButton onClick={() => go('pay')}><Icon name="rupee" /> {T('पैसे जमा करें')}</BigButton>}
@@ -714,7 +708,7 @@ function CustomerPage({ c, canStop, back, go }: { c: Customer; canStop: boolean;
             <BigButton outline color={C.navy} onClick={() => go('start')}>{T('अखबार चालू')}</BigButton>
           </div>
         )}
-        <BigButton outline color={C.navy} onClick={() => setBillOpen(true)}>🧾 {T('बिल प्रिंट (58mm)')}</BigButton>
+        {canBill && <BigButton outline color={C.navy} onClick={() => setBillOpen(true)}>🧾 {T('बिल प्रिंट (58mm)')}</BigButton>}
         {billOpen && <BillPreview c={c} close={() => setBillOpen(false)} />}
         <div className="grid grid-cols-2 gap-3">
           {canStop && <BigButton outline color={C.navy} onClick={() => go('extra')}>{T('अतिरिक्त अखबार')}</BigButton>}

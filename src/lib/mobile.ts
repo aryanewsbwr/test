@@ -4,7 +4,8 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin as db } from './supabaseAdmin';
 import { currentUser, AppUser } from './auth';
-import { readSessionToken, SESSION_COOKIE } from './session';
+import { isAppScope, readSession, SESSION_COOKIE } from './session';
+import { appAccessOf, AppAccess, AppPart } from './appAccess';
 import { fySuffix } from './financialYear';
 import { monthCode } from './backupTables';
 import { getReliableHindiName, storedHindiName } from './transliteration';
@@ -47,19 +48,35 @@ export interface MobileCaller {
   user: AppUser;
   staff: MobileStaff | null;
   regions: number[] | null; // null: every line
+  access: AppAccess; // what this user may read / write in the app (Master > User Account)
 }
+
+/** The scope a staff-app login carries: it names the PIN it was made with, so a new PIN ends it */
+export const appScopeFor = (pinHash: string) => `app-${pinHash.slice(0, 12)}`;
 
 // The logged-in user, with their mobile settings; or a refusal to return
 export async function mobileCaller(req: NextRequest): Promise<MobileCaller | NextResponse> {
   // The user and their mobile settings are read together (one wait instead of two)
-  const userId = await readSessionToken(req.cookies.get(SESSION_COOKIE)?.value);
-  if (!userId) return NextResponse.json({ error: 'फिर से लॉगिन करें' }, { status: 401 });
+  const session = await readSession(req.cookies.get(SESSION_COOKIE)?.value);
+  if (!session) return NextResponse.json({ error: 'फिर से लॉगिन करें' }, { status: 401 });
+  const userId = session.userId;
   const [user, staff] = await Promise.all([currentUser(req), staffRow(userId).catch(() => null)]);
+  // A user turned off in User Account is logged out (currentUser leaves them out)
   if (!user) return NextResponse.json({ error: 'फिर से लॉगिन करें' }, { status: 401 });
+  // A username + PIN login ends when the PIN is changed or removed
+  if (isAppScope(session.scope) && (!staff?.pin_hash || session.scope !== appScopeFor(staff.pin_hash))) {
+    return NextResponse.json({ error: 'पिन बदल गया है — फिर से लॉगिन करें' }, { status: 401 });
+  }
   // An admin sees every line; anyone else only their own lines when some are set
   const own = (staff?.region_ids || []).filter(n => Number(n) > 0).map(Number);
   const regions = user.role === 'admin' || own.length === 0 ? null : own;
-  return { user, staff, regions };
+  return { user, staff, regions, access: appAccessOf(user) };
+}
+
+/** A refusal when this user may not read / write that part of the app, otherwise null */
+export function refuseApp(caller: MobileCaller, part: AppPart, need: 'read' | 'write'): NextResponse | null {
+  if (caller.access[part]?.[need]) return null;
+  return NextResponse.json({ error: 'आपको इसकी अनुमति नहीं है (User Account में सेट करें)' }, { status: 403 });
 }
 
 export const canSeeRegion = (caller: MobileCaller, regionId: unknown) =>

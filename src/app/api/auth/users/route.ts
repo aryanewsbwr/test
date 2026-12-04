@@ -61,6 +61,9 @@ export async function POST(req: NextRequest) {
 
     if (existingIndex >= 0) {
       const existing = users[existingIndex];
+      // The staff-app access is set in its own panel: saving the user's other details keeps it
+      const keptApp = (existing.permissions as any)?.app_access;
+      if (keptApp && targetPermissions && !(targetPermissions as any).app_access) targetPermissions = { ...targetPermissions, app_access: keptApp };
       const updatedUser: AppUser = {
         ...existing,
         name: name || existing.name,
@@ -84,14 +87,17 @@ export async function POST(req: NextRequest) {
       forgetUsers();
       return NextResponse.json({ success: true, user: safe, message: 'User updated successfully' });
     } else {
-      if (!password || !password.trim()) {
+      // A staff-app user logs in with username + PIN: without a password given, a random one is set, so
+      // the account cannot open the desktop
+      const appOnly = role === 'hawker' && (!password || !password.trim());
+      if (!appOnly && (!password || !password.trim())) {
         return NextResponse.json({ error: 'Password is required for new user' }, { status: 400 });
       }
 
       const newUser: AppUser = {
         id: id || `user_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
         username: cleanUsername,
-        password_hash: hashPassword(password),
+        password_hash: hashPassword(appOnly ? crypto.randomUUID() + crypto.randomUUID() : password),
         name: name || cleanUsername,
         role: role,
         hawker_id: hawker_id ? Number(hawker_id) : undefined,

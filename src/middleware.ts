@@ -1,17 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { readSessionToken, SESSION_COOKIE } from '@/lib/session';
+import { isAppScope, readSession, SESSION_COOKIE } from '@/lib/session';
 
-// Meta calls the webhook without a login; it checks its own signature
-// The mobile app's login screen lists the staff and checks a PIN before anyone is logged in
-const OPEN_PATHS = ['/api/auth/login', '/api/auth/logout', '/api/webhooks/whatsapp', '/api/m/staff', '/api/m/login'];
+// Meta calls the webhook without a login; it checks its own signature.
+// The staff app's login checks a username and PIN before anyone is logged in.
+const OPEN_PATHS = ['/api/auth/login', '/api/auth/logout', '/api/webhooks/whatsapp', '/api/m/login'];
+
+// A staff-app login (username + PIN) reaches only the staff app's own server calls, never the
+// desktop screens' data (customers, receipts, the database pass-through, /data files)
+const APP_ALLOWED = (path: string) => path.startsWith('/api/m/') || path === '/api/auth/logout';
 
 export async function middleware(req: NextRequest) {
-  if (OPEN_PATHS.includes(req.nextUrl.pathname)) return NextResponse.next();
+  const path = req.nextUrl.pathname;
+  if (OPEN_PATHS.includes(path)) return NextResponse.next();
 
-  const userId = await readSessionToken(req.cookies.get(SESSION_COOKIE)?.value);
-  if (userId) return NextResponse.next();
-
-  return NextResponse.json({ error: 'Please log in again' }, { status: 401 });
+  const session = await readSession(req.cookies.get(SESSION_COOKIE)?.value);
+  if (!session) return NextResponse.json({ error: 'Please log in again' }, { status: 401 });
+  if (isAppScope(session.scope) && !APP_ALLOWED(path)) {
+    return NextResponse.json({ error: 'यह स्टाफ ऐप का लॉगिन है — यहाँ इसकी अनुमति नहीं' }, { status: 403 });
+  }
+  return NextResponse.next();
 }
 
 // /data holds the customer and hawker files the screens load

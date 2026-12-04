@@ -5,7 +5,7 @@ import { getPublicationPeriodicityAndRates } from '@/lib/rateEngine';
 import { cleanOrTransliterateHindi, sushaToUnicode } from '@/lib/transliteration';
 import { GET as subscriptionsGET } from '@/app/api/subscriptions/route';
 import {
-  mobileCaller, canSeeRegion, regionNames, customerCard, phonesOf, balancesFor, latestBill,
+  refuseApp, mobileCaller, canSeeRegion, regionNames, customerCard, phonesOf, balancesFor, latestBill,
   nextBookNumber, todayIndia, HINDI_MONTHS
 } from '@/lib/mobile';
 
@@ -31,6 +31,8 @@ function receiptDetails(r: any) {
 export async function GET(req: NextRequest) {
   const caller = await mobileCaller(req);
   if (caller instanceof NextResponse) return caller;
+  const refused = refuseApp(caller, 'customers', 'read');
+  if (refused) return refused;
   try {
     const id = Number(req.nextUrl.searchParams.get('id'));
     if (!id) return NextResponse.json({ error: 'ग्राहक नं. चाहिए' }, { status: 400 });
@@ -83,11 +85,12 @@ export async function GET(req: NextRequest) {
       address,
       phones: phonesOf(c),
       balance,
-      papers,
-      last_payment: receipts?.[0] ? receiptDetails(receipts[0]) : null,
+      // Only the parts this user may see (Master > User Account)
+      papers: caller.access.papers.read ? papers : [],
+      last_payment: caller.access.payments.read && receipts?.[0] ? receiptDetails(receipts[0]) : null,
       bill: bill ? { ...bill, month_hindi: HINDI_MONTHS[bill.month] || bill.month } : null,
       receipt_book: book,
-      can_collect: !!caller.user.permissions?.can_collect
+      can_collect: caller.access.payments.write
     });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Could not read the customer' }, { status: 500 });

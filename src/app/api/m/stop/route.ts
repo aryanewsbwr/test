@@ -11,7 +11,7 @@ const isDate = (v: unknown) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
 export async function POST(req: NextRequest) {
   const caller = await mobileCaller(req);
   if (caller instanceof NextResponse) return caller;
-  if (!caller.user.permissions?.can_mark_discontinue) return NextResponse.json({ error: 'आपको अखबार बंद करने की अनुमति नहीं है' }, { status: 403 });
+  if (!caller.access.papers.write) return NextResponse.json({ error: 'आपको अखबार बंद करने की अनुमति नहीं है' }, { status: 403 });
   try {
     const body = await req.json().catch(() => ({}));
     const customerId = Number(body.customer_id);

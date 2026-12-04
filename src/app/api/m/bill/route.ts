@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin';
-import { mobileCaller, canSeeRegion, latestBill } from '@/lib/mobile';
+import { refuseApp, mobileCaller, canSeeRegion, latestBill } from '@/lib/mobile';
 import { GET as reportsGET } from '@/app/api/reports/route';
 
 export const dynamic = 'force-dynamic';
@@ -11,6 +11,8 @@ export const maxDuration = 60;
 export async function GET(req: NextRequest) {
   const caller = await mobileCaller(req);
   if (caller instanceof NextResponse) return caller;
+  const refused = refuseApp(caller, 'bills', 'read');
+  if (refused) return refused;
   try {
     const id = Number(req.nextUrl.searchParams.get('id'));
     if (!id) return NextResponse.json({ error: 'ग्राहक नं. नहीं मिला' }, { status: 400 });

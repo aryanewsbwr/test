@@ -1,6 +1,6 @@
 import { isClosedCustomer, wantsClosed } from '@/lib/closedCustomer';
 import { NextRequest, NextResponse } from 'next/server';
-import { mobileCaller, searchList, matchCustomers } from '@/lib/mobile';
+import { refuseApp, mobileCaller, searchList, matchCustomers } from '@/lib/mobile';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,6 +8,8 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   const caller = await mobileCaller(req);
   if (caller instanceof NextResponse) return caller;
+  const refused = refuseApp(caller, 'customers', 'read');
+  if (refused) return refused;
   try {
     const q = String(req.nextUrl.searchParams.get('q') || '').slice(0, 60);
     // Closed customers (ZVijay...) only when the search asks for them (number, or starts with z)

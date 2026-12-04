@@ -25,8 +25,10 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     id: user.id,
     name: user.name || user.username,
-    can_collect: !!user.permissions?.can_collect,
-    can_stop: !!user.permissions?.can_mark_discontinue,
+    // What this user may read / write in each part of the app (Master > User Account)
+    access: caller.access,
+    can_collect: caller.access.payments.write,
+    can_stop: caller.access.papers.write,
     lines,
     today: { amount: Math.round(amount * 100) / 100, count: (mine || []).length }
   });
