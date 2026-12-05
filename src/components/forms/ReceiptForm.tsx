@@ -3,6 +3,7 @@ import { oldMonth } from '@/lib/oldSoftwareExport';
 import SlashDateInput from '@/components/SlashDateInput';
 import { expandRows } from '@/lib/compactRows';
 import { rankCustomers } from '@/lib/customerRank';
+import { customerListNow, loadCustomerList } from '@/lib/receiptCustomerList';
 import { isClosedCustomer, wantsClosed } from '@/lib/closedCustomer';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -155,23 +156,6 @@ function ledgerReady(cid: number): any | null {
 }
 function forgetLedger(cid: number) { ledgerMemory.delete(cid); }
 
-// Every customer (24,000+, 3 MB) for the name search: loaded once and kept for 10 minutes, not on every open
-const CUSTOMERS_KEEP_MS = 10 * 60_000;
-let customerListMemory: { at: number; promise: Promise<any[]> } | null = null;
-function loadCustomerList(): Promise<any[]> {
-  if (!customerListMemory || Date.now() - customerListMemory.at > CUSTOMERS_KEEP_MS) {
-    const entry = {
-      at: Date.now(),
-      promise: fetch('/api/customers?all=true&compact=1')
-        .then(res => res.json())
-        .then(data => expandRows(data))
-        .catch(err => { customerListMemory = null; throw err; })
-    };
-    customerListMemory = entry;
-  }
-  return customerListMemory.promise;
-}
-
 export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormProps) {
   const windowActive = useWindowActive();
   const now = new Date();
@@ -186,7 +170,8 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
   const [customerMobiles, setCustomerMobiles] = useState<string[]>([]);
   const [customerRegion, setCustomerRegion] = useState('');
   
-  const [allCustomers, setAllCustomers] = useState<Customer[]>([]);
+  // Already here when the website loaded it in the background: the name search works at once
+  const [allCustomers, setAllCustomers] = useState<Customer[]>(() => customerListNow() || []);
   const [allRegions, setAllRegions] = useState<Region[]>([]);
   const [filteredCustomerSuggestions, setFilteredCustomerSuggestions] = useState<Customer[]>([]);
   const [isCustomerDropdownOpen, setIsCustomerDropdownOpen] = useState(false);

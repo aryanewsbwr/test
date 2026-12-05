@@ -206,6 +206,8 @@ const nameOf = (c: any) => (c ? String(c.name_hindi_unicode || c.name_eng || '')
 
 // GET ?from=yyyy-mm-dd&to=yyyy-mm-dd&show=pending|all|ok|out
 export async function GET(req: NextRequest) {
+  // Keep-awake call (see /api/warm): answers at once, no data
+  if (req.nextUrl.searchParams.get('warm') === '1') return NextResponse.json({ ok: true });
   const refused = await refuseWithout(req, 'can_reports');
   if (refused) return refused;
   try {

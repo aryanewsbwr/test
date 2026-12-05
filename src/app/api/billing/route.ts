@@ -366,6 +366,8 @@ async function fetchRetailSales(customerIds: number[], fySuffix: string): Promis
 }
 
 export async function GET(request: NextRequest) {
+  // Keep-awake call (see /api/warm): answers at once, no data
+  if (request.nextUrl.searchParams.get('warm') === '1') return NextResponse.json({ ok: true });
   try {
     const { searchParams } = new URL(request.url);
     const month = searchParams.get('month') || 'August';

@@ -6,6 +6,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { renderSingleThermalBillHtml, printBillsThermal58mm, THERMAL_58MM_CSS, renderPaymentReceiptHtml, printPaymentReceipt58mm, type PaymentSlip } from '@/lib/billThermalExport';
+import { startKeepAwake } from '@/lib/keepAwake';
 
 type View = 'loading' | 'login' | 'home' | 'search' | 'customer' | 'pay' | 'confirm' | 'done' | 'dues' | 'voice' | 'later'
   | 'stop' | 'start' | 'extra' | 'change-confirm' | 'change-done';
@@ -354,6 +355,8 @@ export default function MobileApp() {
     else { setMessage({ text: r.data.error || T('कुछ गड़बड़ हुई'), error: true }); setView('login'); }
   }, []);
   useEffect(() => { loadMe(); }, [loadMe]);
+  // Keep the server awake while the app is open, so a staff member never waits for it to start
+  useEffect(() => { startKeepAwake(); }, []);
 
   // The phone's back button goes one screen back inside the app
   useEffect(() => {

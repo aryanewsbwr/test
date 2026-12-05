@@ -69,6 +69,8 @@ import ReceiptAllotmentForm from './forms/ReceiptAllotmentForm';
 import HawkerPriorityForm from './forms/HawkerPriorityForm';
 import ApplyCustomerAgentForm from './forms/ApplyCustomerAgentForm';
 import MessageForm from './forms/MessageForm';
+import { startKeepAwake } from '@/lib/keepAwake';
+import { preloadCustomerList } from '@/lib/receiptCustomerList';
 
 // Legacy Day of Week Names (1=Sun .. 7=Sat)
 const LEGACY_DAYS = [
@@ -117,6 +119,13 @@ export default function VB6DesktopLayout({ user, onLogout }: VB6DesktopLayoutPro
   };
   // The firm's details and bill message (Master > Company / Message) for every print
   useEffect(() => { loadCompany(); }, []);
+  // No waiting when work starts: keep the server awake while the website is open, and load the customer
+  // list for Payment Receipt in the background (a moment after the screen is up, so it does not slow it)
+  useEffect(() => {
+    startKeepAwake();
+    const t = setTimeout(preloadCustomerList, 1500);
+    return () => clearTimeout(t);
+  }, []);
   // Desktop 2 is the modern white look; each computer remembers its own choice
   // layout.tsx already turned the look on before the first paint, so it starts from there without a flash
   // The classic look was retired: every computer, tablet and phone uses the modern white look
