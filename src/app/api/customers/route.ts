@@ -68,22 +68,27 @@ export async function GET(request: NextRequest) {
 
     // A search (first page): names matched separately and put first, so a name holding the typed text is
     // never pushed out by phone numbers that also hold it ("202": 108 matches, most in phone numbers, cut
-    // to 50 by customer number, left out "Ajay Rajput 202"). Order as on Payment Receipt: exact customer
-    // no. / Pr. first, then names where the text starts earliest, then the rest (phone).
+    // to 50 by customer number, left out "Ajay Rajput 202"). Order: the exact customer no., then names where
+    // the text starts earliest, then the same Pr. no. (Pr. repeats in every region: about 40 customers have
+    // Pr. 202, so they come after the names), then phone numbers.
     if (search && page === 1) {
       const numeric = /^\d+$/.test(search);
       const like = `%${search.replace(/[%_,()]/g, ' ')}%`;
       const inRegion = (q: any) => (regionId && regionId !== 'all' ? q.eq('region_id', parseInt(regionId, 10)) : q);
       const NAME_CAP = 500;
-      const [exact, names, phones] = await Promise.all([
-        numeric ? inRegion(supabase.from('customer').select('*').or(`customer_id.eq.${search},priority.eq.${search}`)).limit(50) : Promise.resolve({ data: [], error: null }),
+      const [exact, names, phones, samePr] = await Promise.all([
+        numeric ? inRegion(supabase.from('customer').select('*').eq('customer_id', Number(search))).limit(1) : Promise.resolve({ data: [], error: null }),
         inRegion(supabase.from('customer').select('*').or(`name_eng.ilike.${like},name_hindi.ilike.${like}`)).limit(NAME_CAP),
-        numeric ? inRegion(supabase.from('customer').select('*').ilike('phone', like)).limit(limit * 2) : Promise.resolve({ data: [], error: null })
+        numeric ? inRegion(supabase.from('customer').select('*').ilike('phone', like)).limit(limit * 2) : Promise.resolve({ data: [], error: null }),
+        numeric ? inRegion(supabase.from('customer').select('*').eq('priority', Number(search))).order('customer_id').limit(200) : Promise.resolve({ data: [], error: null })
       ]);
-      for (const r of [exact, names, phones] as any[]) if (r.error) throw new Error(`Could not read customers: ${r.error.message}`);
+      for (const r of [exact, names, phones, samePr] as any[]) if (r.error) throw new Error(`Could not read customers: ${r.error.message}`);
+      // Names are ranked by where the text starts; a name match that is also the exact customer no. is listed once
+      const rankedNames = rankCustomers(((names as any).data || []).map((c: any) => ({ ...c, priority: null })), search, NAME_CAP)
+        .map((c: any) => ((names as any).data || []).find((x: any) => x.customer_id === c.customer_id));
       const seen = new Set<number>();
       const merged: any[] = [];
-      for (const c of [...((exact as any).data || []), ...rankCustomers((names as any).data || [], search, NAME_CAP), ...((phones as any).data || [])]) {
+      for (const c of [...((exact as any).data || []), ...rankedNames, ...((samePr as any).data || []), ...((phones as any).data || [])]) {
         if (seen.has(Number(c.customer_id))) continue;
         seen.add(Number(c.customer_id));
         merged.push(c);
