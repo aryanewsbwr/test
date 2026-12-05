@@ -5,6 +5,7 @@ import { cleanOrTransliterateHindi, storedHindiName } from '@/lib/transliteratio
 import { nextId } from '@/lib/publicationsData';
 import { currentUser, refuseWithout } from '@/lib/auth';
 import { isClosedCustomer, wantsClosed } from '@/lib/closedCustomer';
+import { rankCustomers } from '@/lib/customerRank';
 
 export const dynamic = 'force-dynamic';
 
@@ -59,6 +60,44 @@ export async function GET(request: NextRequest) {
 
     const from = (page - 1) * limit;
     const to = from + limit - 1;
+    const decode = (c: any) => ({
+      ...c,
+      name_hindi: cleanOrTransliterateHindi(storedHindiName(c), c.name_eng),
+      hindi_add: cleanOrTransliterateHindi(c.hindi_add, c.add1 || '')
+    });
+
+    // A search (first page): names matched separately and put first, so a name holding the typed text is
+    // never pushed out by phone numbers that also hold it ("202": 108 matches, most in phone numbers, cut
+    // to 50 by customer number, left out "Ajay Rajput 202"). Order as on Payment Receipt: exact customer
+    // no. / Pr. first, then names where the text starts earliest, then the rest (phone).
+    if (search && page === 1) {
+      const numeric = /^\d+$/.test(search);
+      const like = `%${search.replace(/[%_,()]/g, ' ')}%`;
+      const inRegion = (q: any) => (regionId && regionId !== 'all' ? q.eq('region_id', parseInt(regionId, 10)) : q);
+      const NAME_CAP = 500;
+      const [exact, names, phones] = await Promise.all([
+        numeric ? inRegion(supabase.from('customer').select('*').or(`customer_id.eq.${search},priority.eq.${search}`)).limit(50) : Promise.resolve({ data: [], error: null }),
+        inRegion(supabase.from('customer').select('*').or(`name_eng.ilike.${like},name_hindi.ilike.${like}`)).limit(NAME_CAP),
+        numeric ? inRegion(supabase.from('customer').select('*').ilike('phone', like)).limit(limit * 2) : Promise.resolve({ data: [], error: null })
+      ]);
+      for (const r of [exact, names, phones] as any[]) if (r.error) throw new Error(`Could not read customers: ${r.error.message}`);
+      const seen = new Set<number>();
+      const merged: any[] = [];
+      for (const c of [...((exact as any).data || []), ...rankCustomers((names as any).data || [], search, NAME_CAP), ...((phones as any).data || [])]) {
+        if (seen.has(Number(c.customer_id))) continue;
+        seen.add(Number(c.customer_id));
+        merged.push(c);
+      }
+      const kept = merged.filter(c => !openOnly || !isClosedCustomer(c.name_eng));
+      return NextResponse.json({
+        source: 'supabase',
+        total: kept.length,
+        page,
+        limit,
+        totalPages: Math.ceil(kept.length / limit),
+        customers: kept.slice(0, limit).map(decode)
+      });
+    }
 
     // 1. Try Live Supabase Query
     let query = supabase
@@ -82,11 +121,7 @@ export async function GET(request: NextRequest) {
     const { data, count, error } = await query;
     if (error) throw new Error(`Could not read customers: ${error.message}`);
 
-    const decodedCustomers = (data || []).filter(c => !openOnly || !isClosedCustomer(c.name_eng)).slice(0, limit).map(c => ({
-      ...c,
-      name_hindi: cleanOrTransliterateHindi(storedHindiName(c), c.name_eng),
-      hindi_add: cleanOrTransliterateHindi(c.hindi_add, c.add1 || '')
-    }));
+    const decodedCustomers = (data || []).filter(c => !openOnly || !isClosedCustomer(c.name_eng)).slice(0, limit).map(decode);
 
     return NextResponse.json({
       source: 'supabase',
