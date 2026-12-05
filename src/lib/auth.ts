@@ -114,6 +114,20 @@ export async function getAllUsers(): Promise<AppUser[]> {
   return users;
 }
 
+/** Changes one user's permissions (read fresh, not from the 15-second copy) and saves them. A built-in user
+ *  that has no database row yet (the main admin) gets its row, as saving it from User Account does. */
+export async function saveUserPermissions(userId: string, change: (p: any) => any): Promise<any> {
+  const users = await readAllUsers();
+  const user = users.find(u => u.id === userId);
+  if (!user) throw new Error('User not found');
+  const permissions = change({ ...(user.permissions || {}) });
+  const db = await usersDb();
+  const { error } = await db.from('app_users').upsert({ ...user, permissions: JSON.stringify(permissions), updated_at: new Date().toISOString() });
+  if (error) throw new Error(`Could not save user: ${error.message}`);
+  forgetUsers();
+  return permissions;
+}
+
 async function readAllUsers(): Promise<AppUser[]> {
   try {
     const db = await usersDb();

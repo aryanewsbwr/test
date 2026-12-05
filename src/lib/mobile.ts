@@ -3,8 +3,8 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin as db } from './supabaseAdmin';
-import { currentUser, AppUser } from './auth';
-import { isAppScope, readSession, SESSION_COOKIE } from './session';
+import { getAllUsers, forgetUsers, AppUser } from './auth';
+import { isAppScope, readSession, APP_COOKIE } from './session';
 import { appAccessOf, AppAccess, AppPart } from './appAccess';
 import { fySuffix } from './financialYear';
 import { monthCode } from './backupTables';
@@ -49,28 +49,54 @@ export interface MobileCaller {
   staff: MobileStaff | null;
   regions: number[] | null; // null: every line
   access: AppAccess; // what this user may read / write in the app (Master > User Account)
+  deviceId: string; // this phone / tablet, as listed in User Account
 }
 
-/** The scope a staff-app login carries: it names the PIN it was made with, so a new PIN ends it */
-export const appScopeFor = (pinHash: string) => `app-${pinHash.slice(0, 12)}`;
+/** The scope a staff-app login carries: the PIN it was made with (a new PIN ends it) and the device's id */
+export const appScopeFor = (pinHash: string, deviceId: string) => `app-${pinHash.slice(0, 12)}-${deviceId}`;
+
+/** A phone or tablet logged into the app, as listed in User Account (where it can be logged out) */
+export interface AppDevice { id: string; label: string; at: string; last?: string }
+export const appDevicesOf = (user: AppUser | null | undefined): AppDevice[] =>
+  Array.isArray((user?.permissions as any)?.app_devices) ? (user!.permissions as any).app_devices : [];
+
+/** "Android · Chrome", "iPhone · Safari", "Windows · Edge" from the browser's description of itself */
+export function deviceLabel(ua: string): string {
+  const os = /android/i.test(ua) ? 'Android' : /iphone/i.test(ua) ? 'iPhone' : /ipad/i.test(ua) ? 'iPad' : /windows/i.test(ua) ? 'Windows' : /mac os/i.test(ua) ? 'Mac' : /linux/i.test(ua) ? 'Linux' : 'Device';
+  const browser = /edg\//i.test(ua) ? 'Edge' : /samsungbrowser/i.test(ua) ? 'Samsung Internet' : /opr\//i.test(ua) ? 'Opera' : /firefox|fxios/i.test(ua) ? 'Firefox' : /chrome|crios/i.test(ua) ? 'Chrome' : /safari/i.test(ua) ? 'Safari' : 'Browser';
+  const model = (ua.match(/Android [\d.]+; ([^;)]+)/) || [])[1];
+  return `${os}${model && !/^k$/i.test(model) ? ` (${model.trim()})` : ''} · ${browser}`;
+}
 
 // The logged-in user, with their mobile settings; or a refusal to return
 export async function mobileCaller(req: NextRequest): Promise<MobileCaller | NextResponse> {
   // The user and their mobile settings are read together (one wait instead of two)
-  const session = await readSession(req.cookies.get(SESSION_COOKIE)?.value);
-  if (!session) return NextResponse.json({ error: 'फिर से लॉगिन करें' }, { status: 401 });
+  // Only the app's own login (username + PIN), never the desktop login
+  const session = await readSession(req.cookies.get(APP_COOKIE)?.value);
+  if (!session || !isAppScope(session.scope)) return NextResponse.json({ error: 'फिर से लॉगिन करें' }, { status: 401 });
   const userId = session.userId;
-  const [user, staff] = await Promise.all([currentUser(req), staffRow(userId).catch(() => null)]);
-  // A user turned off in User Account is logged out (currentUser leaves them out)
+  const [users, staff] = await Promise.all([getAllUsers(), staffRow(userId).catch(() => null)]);
+  let user = users.find(u => u.id === userId && u.is_active !== false) || null;
+  // The user list is kept 15 seconds per server: a phone that has only just logged in (on another server)
+  // may be missing from that copy, so read it fresh once before refusing
+  if (user && !appDevicesOf(user).some(d => d.id === String(session.scope.split('-')[2] || ''))) {
+    forgetUsers();
+    user = (await getAllUsers()).find(u => u.id === userId && u.is_active !== false) || null;
+  }
+  // A user turned off in User Account is logged out
   if (!user) return NextResponse.json({ error: 'फिर से लॉगिन करें' }, { status: 401 });
-  // A username + PIN login ends when the PIN is changed or removed
-  if (isAppScope(session.scope) && (!staff?.pin_hash || session.scope !== appScopeFor(staff.pin_hash))) {
+  // The login ends when the PIN is changed or removed, or this device is logged out from User Account
+  const deviceId = String(session.scope.split('-')[2] || '');
+  if (!staff?.pin_hash || session.scope !== appScopeFor(staff.pin_hash, deviceId)) {
     return NextResponse.json({ error: 'पिन बदल गया है — फिर से लॉगिन करें' }, { status: 401 });
+  }
+  if (!appDevicesOf(user).some(d => d.id === deviceId)) {
+    return NextResponse.json({ error: 'इस फ़ोन से लॉगआउट किया गया — फिर से लॉगिन करें' }, { status: 401 });
   }
   // An admin sees every line; anyone else only their own lines when some are set
   const own = (staff?.region_ids || []).filter(n => Number(n) > 0).map(Number);
   const regions = user.role === 'admin' || own.length === 0 ? null : own;
-  return { user, staff, regions, access: appAccessOf(user) };
+  return { user, staff, regions, access: appAccessOf(user), deviceId };
 }
 
 /** A refusal when this user may not read / write that part of the app, otherwise null */

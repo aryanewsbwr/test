@@ -377,7 +377,7 @@ export default function MobileApp() {
   }, [go]);
 
   const logout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    await fetch('/api/m/logout', { method: 'POST' }).catch(() => {});
     setMe(null); history.current = []; setView('login');
   };
 
@@ -465,18 +465,6 @@ function Login({ onDone }: { onDone: () => void }) {
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  // The admin (or anyone with a website login) can open the app with username and password
-  const [adminMode, setAdminMode] = useState(false);
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const adminLogin = async () => {
-    if (!username.trim() || !password) { setError(T('यूज़र नेम और पासवर्ड डालें')); return; }
-    setBusy(true);
-    const r = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ username: username.trim(), password }) });
-    setBusy(false);
-    if (!r.ok) { setError(r.data.error === 'Invalid username or password' ? T('गलत यूज़र नेम या पासवर्ड') : (r.data.error || T('लॉगिन नहीं हुआ'))); setPassword(''); return; }
-    onDone();
-  };
   const submit = async () => {
     if (!who.trim() || pin.length !== 4) { setError(T('यूज़र नेम और 4 अंकों का पिन डालें')); return; }
     setBusy(true);
@@ -491,24 +479,7 @@ function Login({ onDone }: { onDone: () => void }) {
       <div className="mx-auto w-[88px] h-[88px] rounded-[24px] flex items-center justify-center" style={{ background: C.navy }}><Icon name="paper" size={48} color="#fff" /></div>
       <h1 className="text-center text-[34px] font-extrabold mt-5" style={{ color: C.navy }}>{T('आर्यन न्यूज़ एजेंसी')}</h1>
       <p className="text-center text-[20px]" style={{ color: C.grey }}>{T('ब्यावर')}</p>
-      {adminMode ? (
-        <div className="mt-8 space-y-4">
-          <label className="block">
-            <span className="block text-[20px] font-bold mb-2">{T('यूज़र नेम')}</span>
-            <input value={username} onChange={e => { setUsername(e.target.value); setError(''); }} autoCapitalize="none" autoComplete="username"
-              className="w-full h-[64px] rounded-2xl border-2 bg-white px-4 text-[22px]" style={{ borderColor: C.navy }} />
-          </label>
-          <label className="block">
-            <span className="block text-[20px] font-bold mb-2">{T('पासवर्ड')}</span>
-            <input type="password" value={password} onChange={e => { setPassword(e.target.value); setError(''); }} autoComplete="current-password"
-              onKeyDown={e => { if (e.key === 'Enter') adminLogin(); }}
-              className="w-full h-[64px] rounded-2xl border-2 bg-white px-4 text-[22px]" style={{ borderColor: C.navy }} />
-          </label>
-          {error && <Notice text={error} error />}
-          <BigButton color={C.navy} onClick={adminLogin} disabled={busy}>{T('खोलें')}</BigButton>
-          <button onClick={() => { setAdminMode(false); setError(''); }} className="w-full min-h-[54px] text-[19px] underline" style={{ color: C.grey }}>{T('पिन से लॉगिन')}</button>
-        </div>
-      ) : (<>
+      <>
       <label className="block text-[20px] font-bold mt-8 mb-2">{T('यूज़र नेम')}</label>
       <input value={who} onChange={e => { setWho(e.target.value); setError(''); }} autoCapitalize="none" autoCorrect="off" autoComplete="username" spellCheck={false}
         className="w-full h-[64px] rounded-2xl border-2 bg-white px-4 text-[22px]" style={{ borderColor: C.navy }} />
@@ -529,8 +500,7 @@ function Login({ onDone }: { onDone: () => void }) {
           </button>
         ))}
       </div>
-      <button onClick={() => { setAdminMode(true); setError(''); }} className="w-full min-h-[54px] mt-4 text-[18px] underline" style={{ color: C.grey }}>{T('एडमिन लॉगिन (यूज़र नेम / पासवर्ड)')}</button>
-      </>)}
+      </>
     </div>
   );
 }

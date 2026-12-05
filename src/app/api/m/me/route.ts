@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin';
 import { fySuffix } from '@/lib/financialYear';
-import { mobileCaller, todayIndia, regionNames } from '@/lib/mobile';
+import { mobileCaller, todayIndia, regionNames, appDevicesOf, AppDevice } from '@/lib/mobile';
+import { saveUserPermissions } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,6 +11,12 @@ export async function GET(req: NextRequest) {
   const caller = await mobileCaller(req);
   if (caller instanceof NextResponse) return caller;
   const { user } = caller;
+  // When this phone was last used, for its line in User Account (written at most once an hour)
+  const mineNow = appDevicesOf(user).find(d => d.id === caller.deviceId);
+  if (mineNow && (!mineNow.last || Date.now() - Date.parse(mineNow.last) > 3600_000)) {
+    const now = new Date().toISOString();
+    saveUserPermissions(user.id, p => ({ ...p, app_devices: ((p.app_devices as AppDevice[]) || []).map(d => (d.id === caller.deviceId ? { ...d, last: now } : d)) })).catch(() => null);
+  }
   const today = todayIndia();
 
   const { data: mine } = await db.from(`receipt${fySuffix()}`).select('mal_recp_amt, remarks')

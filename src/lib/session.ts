@@ -2,13 +2,17 @@ import type { NextRequest, NextResponse } from 'next/server';
 
 // Signed login cookie. Middleware runs on the edge runtime, so this file uses Web Crypto only.
 export const SESSION_COOKIE = 'ana_session';
+// The staff app (/m, /t) has its own login cookie: logging into the app never logs the desktop out (or the
+// other way round), and a phone with only the app login has no desktop login at all
+export const APP_COOKIE = 'ana_app';
 
 const SESSION_SECONDS = 7 * 24 * 60 * 60;
 // A staff-app login (username + PIN on a phone or tablet) does not run out: it lasts until that browser's
 // data is cleared, the user is turned off, or their PIN is changed in Master > User Account
 export const APP_SESSION_SECONDS = 10 * 365 * 24 * 60 * 60;
-// The scope of a staff-app login: "app-" + the start of the PIN's hash, so a new PIN ends old logins
-export const isAppScope = (scope: string | null | undefined) => /^app-[0-9a-f]+$/.test(String(scope || ''));
+// The scope of a staff-app login: "app-" + the start of the PIN's hash (a new PIN ends old logins) + "-" + the
+// device's id (that device can be logged out from User Account)
+export const isAppScope = (scope: string | null | undefined) => /^app-[0-9a-f]+(-[0-9a-f]+)?$/.test(String(scope || ''));
 
 async function signingKey(): Promise<CryptoKey> {
   const secret = process.env.SESSION_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -30,7 +34,7 @@ function fromHex(hex: string) {
   return Uint8Array.from((hex.match(/../g) || []).map(pair => parseInt(pair, 16)));
 }
 
-export interface SessionOptions { scope?: string; seconds?: number }
+export interface SessionOptions { scope?: string; seconds?: number; cookie?: string }
 
 // id.expires.signature, or id.expires.scope.signature for a staff-app login (the scope is signed too)
 export async function createSessionToken(userId: string, opts: SessionOptions = {}): Promise<string> {
@@ -75,7 +79,7 @@ function isHttps(req: NextRequest): boolean {
 }
 
 export async function setSessionCookie(res: NextResponse, req: NextRequest, userId: string, opts: SessionOptions = {}) {
-  res.cookies.set(SESSION_COOKIE, await createSessionToken(userId, opts), {
+  res.cookies.set(opts.cookie || SESSION_COOKIE, await createSessionToken(userId, opts), {
     httpOnly: true,
     sameSite: 'lax',
     secure: isHttps(req),
@@ -84,6 +88,6 @@ export async function setSessionCookie(res: NextResponse, req: NextRequest, user
   });
 }
 
-export function clearSessionCookie(res: NextResponse) {
-  res.cookies.set(SESSION_COOKIE, '', { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 0 });
+export function clearSessionCookie(res: NextResponse, cookie: string = SESSION_COOKIE) {
+  res.cookies.set(cookie, '', { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 0 });
 }

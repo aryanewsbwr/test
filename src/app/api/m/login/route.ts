@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin';
-import { getAllUsers } from '@/lib/auth';
-import { APP_SESSION_SECONDS, setSessionCookie } from '@/lib/session';
-import { MOBILE_TABLE, hashPin, isPin, staffRow, explainMissing, appScopeFor } from '@/lib/mobile';
+import crypto from 'crypto';
+import { getAllUsers, saveUserPermissions } from '@/lib/auth';
+import { APP_COOKIE, APP_SESSION_SECONDS, setSessionCookie } from '@/lib/session';
+import { MOBILE_TABLE, hashPin, isPin, staffRow, explainMissing, appScopeFor, deviceLabel, AppDevice } from '@/lib/mobile';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,8 +46,12 @@ export async function POST(req: NextRequest) {
     if (staff.fails || staff.locked_until) {
       await db.from(MOBILE_TABLE).update({ fails: 0, locked_until: null }).eq('user_id', user.id);
     }
+    // This phone / tablet goes on the user's device list in User Account, where it can be logged out
+    const now = new Date().toISOString();
+    const device: AppDevice = { id: crypto.randomBytes(4).toString('hex'), label: deviceLabel(req.headers.get('user-agent') || ''), at: now, last: now };
+    await saveUserPermissions(user.id, p => ({ ...p, app_devices: [device, ...((p.app_devices as AppDevice[]) || [])].slice(0, 10) }));
     const res = NextResponse.json({ ok: true, name: user.name });
-    await setSessionCookie(res, req, user.id, { scope: appScopeFor(staff.pin_hash), seconds: APP_SESSION_SECONDS });
+    await setSessionCookie(res, req, user.id, { scope: appScopeFor(staff.pin_hash, device.id), seconds: APP_SESSION_SECONDS, cookie: APP_COOKIE });
     return res;
   } catch (err: any) {
     return NextResponse.json({ error: explainMissing(err.message || 'Login failed') }, { status: 500 });

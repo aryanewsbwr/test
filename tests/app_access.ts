@@ -31,6 +31,8 @@ const eq = (name: string, got: any, want: any) => {
   eq('app login lasts about 10 years', Math.round((Number(app.split('.')[1]) * 1000 - Date.now()) / (365 * 86400000)), 10);
   eq('scope is a staff-app scope', isAppScope('app-abc123def456'), true);
   eq('no scope is not', isAppScope(''), false);
+  eq('a staff-app scope with a device id', isAppScope('app-abc123def456-0a1b2c3d'), true);
+  eq('a made-up scope is not', isAppScope('admin'), false);
   const [id, exp, , sig] = app.split('.');
   eq('removing the scope breaks the signature (cannot turn an app login into a desktop one)', await readSession(`${id}.${exp}.${sig}`), null);
   eq('changing the scope breaks the signature', await readSession(`${id}.${exp}.app-000000000000.${sig}`), null);
