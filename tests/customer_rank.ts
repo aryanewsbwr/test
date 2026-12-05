@@ -27,7 +27,9 @@ eq('ra: Ra.., then _ra, __ra, then later, then not in the name',
   names(rankCustomers(ra, 'ra')), 'Rajendra kumar | Ramesh ji | Braj Mohan | Kiran ji | Om Prakash Sharma | Mohan Lal');
 eq('capital letters do not matter', names(rankCustomers(ra, 'RA')).split(' | ')[0], 'Rajendra kumar');
 eq('exact customer number first', names(rankCustomers([{ customer_id: 112, name_eng: 'A 1122 B' }, { customer_id: 1122, name_eng: 'Zz' }], '1122')), 'Zz | A 1122 B');
-eq('exact Pr. number first', names(rankCustomers([{ customer_id: 9, name_eng: 'Pr89 shop' }, { customer_id: 1270, priority: 89, name_eng: 'Om' }], '89')), 'Om | Pr89 shop');
+eq('a name holding the number comes before the same Pr. no.', names(rankCustomers([{ customer_id: 9, name_eng: 'Pr89 shop' }, { customer_id: 1270, priority: 89, name_eng: 'Om' }], '89')), 'Pr89 shop | Om');
+eq('same Pr. no. comes before a phone-only match', names(rankCustomers([{ customer_id: 5, name_eng: 'Phone', phone: '98089' }, { customer_id: 6, priority: 89, name_eng: 'Pr' }], '89')), 'Pr | Phone');
+eq('"202": names with 202 before 40 customers on Pr. 202', names(rankCustomers([...Array.from({ length: 40 }, (_, i) => ({ customer_id: 1000 + i, priority: 202, name_eng: `Route ${i}` })), { customer_id: 820, name_eng: 'Ajay Rajput 202' }], '202', 3)), 'Ajay Rajput 202 | Route 0 | Route 1');
 eq('only the top ones after ranking', names(rankCustomers(ra, 'ra', 2)), 'Rajendra kumar | Ramesh ji');
 eq('Hindi name counts too', names(rankCustomers([{ customer_id: 1, name_eng: 'X Y', name_hindi: 'राम' }, { customer_id: 2, name_eng: 'Sita', name_hindi: 'सीताराम' }], 'राम')), 'X Y | Sita');
 
