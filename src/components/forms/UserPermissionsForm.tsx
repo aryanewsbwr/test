@@ -255,7 +255,7 @@ export default function UserPermissionsForm({ onClose }: Props) {
         <div className="flex items-center gap-2 flex-wrap">
           <label className="font-bold w-[70px]">पिन</label>
           <input value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric"
-            placeholder={hasPin ? '•••• (बना है)' : '4 अंक'} className={`${input} w-[110px] font-mono text-center`} />
+            placeholder={hasPin ? '•••• (बना है)' : '4 अंक'} className="w-[110px] px-2 py-1 border border-[#7F9DB9] bg-white text-black outline-none focus:border-[#0A246A] font-mono text-center" />
           <span className={hasPin ? 'text-emerald-700 font-bold' : 'text-slate-500'}>
             {hasPin ? 'पिन बना है — बदलना हो तो नया लिखें (बदलते ही सब फ़ोन से लॉगआउट)' : 'पिन नहीं बना — इसके बिना ऐप नहीं खुलेगा'}
           </span>
