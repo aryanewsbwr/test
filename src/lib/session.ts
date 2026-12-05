@@ -46,7 +46,7 @@ export async function createSessionToken(userId: string, opts: SessionOptions = 
 }
 
 // The user id and scope inside a valid, unexpired token, otherwise null
-export async function readSession(token: string | undefined): Promise<{ userId: string; scope: string } | null> {
+export async function readSession(token: string | undefined): Promise<{ userId: string; scope: string; issuedAt: number } | null> {
   const parts = (token || '').split('.');
   if (parts.length !== 3 && parts.length !== 4) return null;
   const signature = parts[parts.length - 1];
@@ -62,7 +62,9 @@ export async function readSession(token: string | undefined): Promise<{ userId: 
       fromHex(signature),
       new TextEncoder().encode(parts.slice(0, -1).join('.'))
     );
-    return valid ? { userId: decodeURIComponent(encodedId), scope } : null;
+    // When the login was made (ms): its end minus how long that kind of login lasts
+    const issuedAt = (Number(expires) - (isAppScope(scope) ? APP_SESSION_SECONDS : SESSION_SECONDS)) * 1000;
+    return valid ? { userId: decodeURIComponent(encodedId), scope, issuedAt } : null;
   } catch {
     return null;
   }

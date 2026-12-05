@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { APP_COOKIE, isAppScope, readSession, SESSION_COOKIE } from '@/lib/session';
+import { logoutBefore } from '@/lib/logoutEverywhere';
 
 // Meta calls the webhook without a login; it checks its own signature.
 // The staff app's login checks a username and PIN before anyone is logged in; its logout always works.
@@ -18,11 +19,13 @@ export async function middleware(req: NextRequest) {
   // (/api/m/admin is the desktop's User Account screen, so it goes with the desktop login)
   if (path.startsWith('/api/m/') && path !== '/api/m/admin') {
     const app = await readSession(req.cookies.get(APP_COOKIE)?.value);
-    if (app && isAppScope(app.scope)) return NextResponse.next();
+    if (app && isAppScope(app.scope) && app.issuedAt >= await logoutBefore(app.userId)) return NextResponse.next();
     return NextResponse.json({ error: 'फिर से लॉगिन करें' }, { status: 401 });
   }
   const session = await readSession(req.cookies.get(SESSION_COOKIE)?.value);
   if (!session || isAppScope(session.scope)) return NextResponse.json({ error: 'Please log in again' }, { status: 401 });
+  // Logged out everywhere from User Account after this login was made
+  if (session.issuedAt < await logoutBefore(session.userId)) return NextResponse.json({ error: 'Please log in again' }, { status: 401 });
   return NextResponse.next();
 }
 

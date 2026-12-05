@@ -224,6 +224,18 @@ export default function UserPermissionsForm({ onClose }: Props) {
     setMsg({ text: deviceId ? '✓ उस फ़ोन से लॉगआउट — वहाँ फिर लॉगिन माँगेगा' : '✓ सब फ़ोन / टैबलेट से लॉगआउट' });
   };
 
+  // Every phone / tablet and every computer where this user is logged in (this one too, for yourself)
+  const logoutEverywhere = async () => {
+    if (!selected) return;
+    const self = selected.username === 'ananews';
+    if (!confirm(`"${selected.name || selected.username}" को सब जगह से लॉगआउट करें? सब फ़ोन / टैबलेट और सब कंप्यूटर पर फिर से लॉगिन माँगेगा${self ? ' — इस कंप्यूटर पर भी (आपको फिर लॉगिन करना होगा)' : ''}। (लगभग 1 मिनट में)`)) return;
+    const res = await fetch('/api/m/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: selected.id, logout_everywhere: true }) });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) { setMsg({ text: j.error || 'Not logged out', error: true }); return; }
+    setDevices([]);
+    setMsg({ text: '✓ सब जगह से लॉगआउट — लगभग 1 मिनट में हर फ़ोन और कंप्यूटर पर फिर लॉगिन माँगेगा' });
+  };
+
   const removePin = async () => {
     if (!selected || !confirm('पिन हटाएँ? यह यूज़र ऐप नहीं खोल पाएगा और सब फ़ोन से लॉगआउट हो जाएगा।')) return;
     const res = await fetch('/api/m/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: selected.id, clear_pin: true, region_ids: lines, collect_id: collectId ? Number(collectId) : null }) });
@@ -375,10 +387,16 @@ export default function UserPermissionsForm({ onClose }: Props) {
             <h2 className="text-[15px] font-bold text-[#0A246A]">
               {isNew ? (kind === 'app' ? '📱 नया स्टाफ ऐप यूज़र' : '🖥 नया डेस्कटॉप यूज़र') : `${kind === 'app' ? '📱' : '🖥'} ${name || username}`}
             </h2>
+            <span className="flex items-center gap-3">
+            {!isNew && selected && (
+              <button onClick={logoutEverywhere} title="सब फ़ोन / टैबलेट और सब कंप्यूटर से लॉगआउट"
+                className="px-2.5 py-1 border border-red-300 text-red-800 bg-white hover:bg-red-50 rounded font-bold">🚪 सब जगह से लॉगआउट</button>
+            )}
             <label className={`flex items-center gap-1.5 font-bold cursor-pointer ${isActive ? 'text-emerald-700' : 'text-red-700'}`}>
               <input type="checkbox" checked={isActive} disabled={isMainAdmin} onChange={e => setIsActive(e.target.checked)} />
               {isActive ? 'चालू (लॉगिन कर सकता है)' : 'बंद (लॉगिन नहीं कर सकता)'}
             </label>
+            </span>
           </div>
 
           <Box n={1} title="पहचान">

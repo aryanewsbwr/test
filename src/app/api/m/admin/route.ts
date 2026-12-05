@@ -26,6 +26,7 @@ export async function GET(req: NextRequest) {
 
 // POST { user_id, pin?, clear_pin?, region_ids, collect_id, access? }   save the settings
 // POST { user_id, logout_device: id } | { user_id, logout_all: true }  log a phone / all phones out
+// POST { user_id, logout_everywhere: true }  every phone and every desktop login
 export async function POST(req: NextRequest) {
   const refused = await refuseWithout(req, 'can_manage_users');
   if (refused) return refused;
@@ -34,6 +35,11 @@ export async function POST(req: NextRequest) {
   if (!userId) return NextResponse.json({ error: 'user_id required' }, { status: 400 });
 
   try {
+    // Everywhere: every phone / tablet and every desktop login made before now (within about a minute)
+    if (body.logout_everywhere) {
+      await saveUserPermissions(userId, p => ({ ...p, app_devices: [], logout_before: new Date().toISOString() }));
+      return NextResponse.json({ ok: true, devices: [] });
+    }
     if (body.logout_device || body.logout_all) {
       const left = await saveUserPermissions(userId, p => ({
         ...p, app_devices: body.logout_all ? [] : ((p.app_devices as AppDevice[]) || []).filter(d => d.id !== String(body.logout_device))

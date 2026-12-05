@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
       const existing = users[existingIndex];
       // The staff-app access and logged-in devices are kept by their own calls: saving the user's other
       // details keeps them (else the access would reset and every phone would be logged out)
-      for (const key of ['app_access', 'app_devices']) {
+      for (const key of ['app_access', 'app_devices', 'logout_before']) {
         const kept = (existing.permissions as any)?.[key];
         if (kept !== undefined && targetPermissions && (targetPermissions as any)[key] === undefined) targetPermissions = { ...targetPermissions, [key]: kept };
       }
