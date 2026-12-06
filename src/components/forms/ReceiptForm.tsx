@@ -231,6 +231,23 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
   const [chequeDate, setChequeDate] = useState('');
 
   const [msg, setMsg] = useState<{ text: string; isError?: boolean } | null>(null);
+  // A second receipt for the same month: asked first (Rahul, 6 Dec 2026). Not window.confirm, where Enter
+  // means Yes - fast typing would save the double entry anyway. Here "No" is chosen first: Enter / Esc = No.
+  const [dupAsk, setDupAsk] = useState<null | { month: string; lines: string[]; resolve: (ok: boolean) => void }>(null);
+  const dupNoRef = useRef<HTMLButtonElement>(null);
+  const askDuplicate = (monthName: string, lines: string[]) => new Promise<boolean>(resolve => setDupAsk({ month: monthName, lines, resolve }));
+  const answerDuplicate = (ok: boolean) => { setDupAsk(d => { d?.resolve(ok); return null; }); };
+  useEffect(() => {
+    if (!dupAsk) return;
+    setTimeout(() => dupNoRef.current?.focus(), 0);
+    // While it is open, Esc answers No (and does not close the screen); other screen shortcuts wait
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); answerDuplicate(false); return; }
+      if (e.altKey || /^F\d+$/.test(e.key)) { e.preventDefault(); e.stopImmediatePropagation(); }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [dupAsk]);
   const [isSaving, setIsSaving] = useState(false);
 
   // Update Receipt Modal States matching FoxPro screen
@@ -991,6 +1008,20 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       setMsg({ text: `महीना ${month || '(खाली)'} का इस ग्राहक का बिल नहीं है — बिल वाला महीना चुनें`, isError: true });
       monthSelectRef.current?.focus();
       return;
+    }
+    // Already a receipt for this month (desk, Bank Milan or staff app): ask before a second one
+    const sameMonth = customerReceipts.filter(r => normalizeMonthName(r.month || r.Month) === normalizeMonthName(month));
+    if (sameMonth.length) {
+      const again = await askDuplicate(normalizeMonthName(month), sameMonth.map(r => {
+        const no = r.manual_rep_no && r.manual_rep_no !== '-' ? r.manual_rep_no : r.recp_no;
+        const less = Number(r.less_amt || 0);
+        return `रसीद ${no} · ₹${Number(r.mal_recp_amt ?? r.r_amt ?? 0)}${less ? ` + छूट ₹${less}` : ''} · ${showDate(r.mal_recp_dt && r.mal_recp_dt !== '-' ? r.mal_recp_dt : r.recp_date)}`;
+      }));
+      if (!again) {
+        setMsg({ text: `रसीद नहीं बनी — ${normalizeMonthName(month)} की रसीद पहले से है`, isError: true });
+        manualRcpAmtRef.current?.focus();
+        return;
+      }
     }
     const bookWarning = receiptBookWarning(manualRecpNo, selectedBookRange);
     if (bookWarning && !confirm(`${bookWarning}\n\nरसीद नंबर चुनी गई बुक में नहीं है। फिर भी सेव करें? (Save anyway?)`)) {
@@ -1914,6 +1945,25 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
           </div>
 
         </div>
+
+        {dupAsk && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/40" role="dialog" aria-modal="true">
+            <div className="w-[440px] max-w-[92vw] bg-white rounded-lg shadow-2xl border-2 border-amber-500 p-4 space-y-3">
+              <div className="text-[15px] font-bold text-amber-900">⚠ {customerName} की {dupAsk.month} की रसीद पहले से बनी है</div>
+              <ul className="text-[13px] space-y-0.5 bg-amber-50 border border-amber-200 rounded p-2">
+                {dupAsk.lines.map((l, i) => <li key={i} className="font-mono">• {l}</li>)}
+              </ul>
+              <div className="text-[13px]">क्या सच में {dupAsk.month} की एक और रसीद बनानी है?</div>
+              <div className="flex justify-end gap-2">
+                <button ref={dupNoRef} onClick={() => answerDuplicate(false)}
+                  className="px-4 py-1.5 rounded bg-[#0A246A] text-white font-bold focus:ring-4 focus:ring-blue-300 outline-none">नहीं, रहने दें</button>
+                <button onClick={() => answerDuplicate(true)}
+                  className="px-4 py-1.5 rounded border-2 border-red-400 text-red-800 bg-white font-bold focus:ring-4 focus:ring-red-200 outline-none">हाँ, दोबारा बनाएँ</button>
+              </div>
+              <div className="text-[11px] text-slate-500">Enter / Esc = नहीं · बनानी हो तो “हाँ” पर क्लिक करें (या Tab फिर Enter)</div>
+            </div>
+          </div>
+        )}
 
         {/* BOTTOM CONTROL SECTION matching RecieptEntryRecording.mp4 */}
         <div className="border border-[#0080C0] bg-[#D4E8FA] p-2 space-y-1.5 relative text-xs">
