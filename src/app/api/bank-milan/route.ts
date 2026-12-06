@@ -7,6 +7,7 @@ import { buildDouble, receiptDay, SINCE } from '@/lib/bankDouble';
 import { buildCheck } from '@/lib/bankCheck';
 import { refreshBalances } from '@/lib/refreshBalances';
 import { checkForReceipts, makeReceiptBatch, nextUpiNumbers, receiptSetting, setReceiptSetting, undoBatch } from '@/lib/bankReceipts';
+import { parseGpayText } from '@/lib/gpayStatement';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -304,9 +305,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, in_file: credits.length, added: fresh.length, amount: fresh.reduce((s, c) => s + Number(c.amount), 0) });
     }
 
-    if (body.action === 'phonepe') {
-      // PhonePe's full payer name for credits already here (matched by UTR)
-      const rows: { utr: string; name: string }[] = Array.isArray(body.rows) ? body.rows : [];
+    // The sender's full name (PhonePe CSV, Google Pay PDF) for credits already here, matched by UTR
+    const addNames = async (rows: { utr: string; name: string }[]) => {
       let updated = 0;
       for (let i = 0; i < rows.length; i += 200) {
         const part = rows.slice(i, i + 200);
@@ -322,7 +322,25 @@ export async function POST(req: NextRequest) {
           }
         }
       }
-      return NextResponse.json({ ok: true, rows: rows.length, updated });
+      return updated;
+    };
+
+    if (body.action === 'phonepe') {
+      const rows: { utr: string; name: string }[] = Array.isArray(body.rows) ? body.rows : [];
+      return NextResponse.json({ ok: true, rows: rows.length, updated: await addNames(rows) });
+    }
+
+    // Google Pay statement (PDF, sent as base64): read here, then its received money as above
+    if (body.action === 'gpay') {
+      const raw = String(body.pdf_base64 || '');
+      if (!raw || raw.length > 8_000_000) return NextResponse.json({ error: 'PDF फाइल नहीं मिली (या बहुत बड़ी है)' }, { status: 400 });
+      const { getDocumentProxy, extractText } = await import('unpdf');
+      const pdf = await getDocumentProxy(new Uint8Array(Buffer.from(raw, 'base64')));
+      const { text } = await extractText(pdf, { mergePages: true });
+      const credits = parseGpayText(Array.isArray(text) ? text.join('\n') : String(text));
+      if (!credits.length) return NextResponse.json({ error: 'इस फाइल में कोई "Received from" (आई हुई रकम) नहीं मिली — Google Pay का PDF स्टेटमेंट चुनें' }, { status: 400 });
+      const updated = await addNames(credits.map(c => ({ utr: c.utr, name: c.name })));
+      return NextResponse.json({ ok: true, credits: credits.length, total: credits.reduce((s2, c) => s2 + c.amount, 0), updated });
     }
 
     if (body.action === 'save') {

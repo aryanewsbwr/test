@@ -302,6 +302,22 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
     } catch (err: any) { setMsg({ text: err.message, error: true }); }
   };
 
+  // Google Pay statement (PDF): the sender's full name added to the bank credit with the same UTR, as PhonePe does
+  const uploadGpay = async (file: File) => {
+    setMsg({ text: 'Google Pay स्टेटमेंट पढ़ा जा रहा है...' });
+    try {
+      // The PDF is read on the server (unpdf); sent as base64
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...Array.from(bytes.subarray(i, i + 0x8000)));
+      const res = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'gpay', pdf_base64: btoa(bin) }) });
+      const out = await res.json();
+      if (!res.ok) throw new Error(out.error);
+      setMsg({ text: `Google Pay: ${out.credits} आई हुई रकम (${rupees(out.total)}) — ${out.updated} जमा में पूरा नाम जुड़ा। (जो जमा अभी PNB से नहीं आईं, उनके नाम PNB फाइल के बाद फिर डालें)` });
+      load(true);
+    } catch (err: any) { setMsg({ text: err.message, error: true }); }
+  };
+
   // Himanshu's package: Bank_Milaan_Master.csv + edits.jsonl, picked together. His decisions replace the ones
   // that came from his earlier files; anything changed on the website is kept and listed.
   const importPackage = async (files: File[]) => {
@@ -387,10 +403,10 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
   const dayTotal = dayRows.reduce((s, r) => s + (r.parent_key ? 0 : r.amount), 0);
   const found = picking && all ? searchCustomers(all, picking.text, 8) : [];
 
-  const fileButton = (label: string, onFile: (f: File) => void, title: string) => (
+  const fileButton = (label: string, onFile: (f: File) => void, title: string, accept = '.csv,text/csv') => (
     <label title={title} className="px-2 py-1 bg-[#E6F4FE] hover:bg-[#C8E8FA] border border-[#006699] text-blue-900 font-bold cursor-pointer whitespace-nowrap">
       {label}
-      <input type="file" accept=".csv,text/csv" className="hidden" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
+      <input type="file" accept={accept} className="hidden" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
     </label>
   );
 
@@ -416,6 +432,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
           </select>
           {fileButton('⬆ PNB स्टेटमेंट (CSV)', uploadPnb, 'PNB ONE BIZ से डाउनलोड किया CSV स्टेटमेंट')}
           {fileButton('⬆ PhonePe स्टेटमेंट (CSV)', uploadPhonePe, 'PhonePe Business का CSV — भेजने वाले का पूरा नाम जोड़ता है')}
+          {fileButton('⬆ Google Pay स्टेटमेंट (PDF)', uploadGpay, 'Google Pay ऐप का PDF स्टेटमेंट — भेजने वाले का पूरा नाम जोड़ता है (UPI Transaction ID = बैंक का UTR)', '.pdf,application/pdf')}
           {fileButton('⬆ Paytm स्टेटमेंट (CSV)', uploadPaytm, 'Paytm for Business की भुगतान रिपोर्ट (CSV) — हर Paytm जमा में ग्राहकों के हिस्से अपने-आप जुड़ते हैं')}
           <span className="font-bold text-[#800000] ml-2">तारीख</span>
           <DateInput value={from} onValue={v => setFrom(v)} className="px-1 border border-[#7F9DB9] bg-white" />
