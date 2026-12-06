@@ -17,8 +17,9 @@ const money = (n: number) => Number(n || 0).toLocaleString('en-IN', { maximumFra
 const dm = (iso: string) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}`;
 const hawkerName = (code: string) => (code ? HAWKER_CODES[code.toLowerCase()] || code : 'ऑफिस (हॉकर तय नहीं)');
 
+// opts: the dates the list covers (as chosen in Bank Milan), and one region only when regionNo is given
 export function regionsHtml(rows: RegisterRow[], receipts: Record<string, SinceReceipt[]>, regionOf: (cid: number) => { no: number; name: string }, todayIso: string,
-  usual: Record<string, string> = {}, regionUsual: Record<string, string> = {}): string {
+  usual: Record<string, string> = {}, regionUsual: Record<string, string> = {}, opts: { from?: string; to?: string; regionNo?: number } = {}): string {
   // His rule for the हॉकर a payment belongs to (final.py): who usually collects from the customer (not the
   // shop), else the credit's own hawker if not the shop, else who usually collects in the region, else the office
   const OFFICE = 'ऑफिस (हॉकर तय नहीं)';
@@ -36,7 +37,11 @@ export function regionsHtml(rows: RegisterRow[], receipts: Record<string, SinceR
     const sure = isConfirmed(r);
     const cid = Number(sure ? confirmedId(r) : r.suggest_id) || 0;
     if (!cid) continue;
+    if (opts.from && r.credit_date < opts.from) continue;
+    if (opts.to && r.credit_date > opts.to) continue;
     const rg = regionOf(cid);
+    // One region chosen: everything (summary, hawker views) is about that region only
+    if (opts.regionNo && rg.no !== opts.regionNo) continue;
     const receipt = String(r.receipt_no || '').trim();
     lines.push({
       key: r.key, day: r.credit_date, amount: Number(r.amount), cid, name: sure ? confirmedName(r) : (r.suggest_name || ''), sure,
@@ -96,6 +101,9 @@ ${[...list].sort(byDate).map((l, i) => `<tr><td>${i + 1}</td><td>${dm(l.day)}</t
     }).join('')}</div>`).join('');
 
   const d = `${todayIso.slice(8, 10)}-${todayIso.slice(5, 7)}-${todayIso.slice(0, 4)}`;
+  const dmyOf = (iso: string) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
+  const period = `${opts.from ? dmyOf(opts.from) : '27-10-2026'} से ${opts.to ? dmyOf(opts.to) : d}`;
+  const regionTitle = opts.regionNo ? ` · Region ${opts.regionNo} ${lines[0]?.region || ''}` : '';
   const views: [string, string][] = [
     ['सारांश', summary], ['Region वार UPI सूची', regionView(byName)], ['Region वार (तारीख से)', regionView(byDate)],
     ['हॉकर वार (तारीख से)', hawkerView], ['हॉकर → Region → तारीख', nested]
@@ -123,9 +131,11 @@ ${[...list].sort(byDate).map((l, i) => `<tr><td>${i + 1}</td><td>${dm(l.day)}</t
   .r { text-align: right; } .hn { font-family: 'Noto Sans Devanagari', 'Noto Sans', sans-serif; }
   .miss { color: #C00000; font-weight: 700; font-family: 'Noto Sans Devanagari', sans-serif; }
   .warn { color: #C00000; font-size: 7.2pt; }
+  /* Region वार views: each region starts on a new page when printed, so each can be handed out on its own */
+  @media print { .byregion .block + .block { break-before: page; page-break-before: always; } }
 </style></head><body>
 <div class="bar">${views.map(([t], i) => `<button data-v="${i}" class="${i === 0 ? 'on' : ''}">${esc(t)}</button>`).join('')}<button class="print" onclick="window.print()">🖨 यह सूची छापें</button></div>
-${views.map(([t, html], i) => `<div class="view${i === 0 ? ' on' : ''}" data-v="${i}"><h1>${esc(t)} — बैंक UPI जमा (27-10 से ${d})</h1>${html}</div>`).join('')}
+${views.map(([t, html], i) => `<div class="view${i === 0 ? ' on' : ''}${i === 1 || i === 2 ? ' byregion' : ''}" data-v="${i}"><h1>${esc(t)} — बैंक UPI जमा (${esc(period)})${esc(regionTitle)}</h1>${lines.length ? html : '<p>इन तारीखों में कोई UPI जमा नहीं।</p>'}</div>`).join('')}
 <script>
   document.querySelectorAll('.bar button[data-v]').forEach(function (b) {
     b.onclick = function () {

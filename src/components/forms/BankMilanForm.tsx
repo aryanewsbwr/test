@@ -131,7 +131,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
 
   // बैंक जमा रजिस्टर (his layout): the day sheet for the chosen date (or the date range), or the full book
   // from 27-10-2026. All credits of those dates are printed, whatever the list above is filtered to.
-  const printBook = async (mode: 'day' | 'book', range?: { from: string; to: string; utr: string }) => {
+  const printBook = async (mode: 'day' | 'book', range?: { from: string; to: string; utr: string; snoFrom?: string; snoTo?: string }) => {
     const a = mode === 'book' ? '2026-10-27' : (range?.from || day || from);
     const b = mode === 'book' ? isoDay(new Date()) : (range?.to || day || to);
     setMsg({ text: 'रजिस्टर बन रहा है...' });
@@ -150,11 +150,12 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
       }
       setMsg(null);
       setDayOpts(null);
-      printRegister(list, mode, mode === 'day' ? sheetOrder : 'old');
+      // क्र. से–तक: only the credits numbered in that range (numbers as printed on the sheet)
+      printRegister(list, mode, mode === 'day' ? sheetOrder : 'old', mode === 'day' ? { from: Number(range?.snoFrom) || undefined, to: Number(range?.snoTo) || undefined } : {});
     } catch (err: any) { setMsg({ text: err.message, error: true }); }
   };
   // दिन की शीट: its date range and "after this UTR", asked before printing
-  const [dayOpts, setDayOpts] = useState<{ from: string; to: string; utr: string } | null>(null);
+  const [dayOpts, setDayOpts] = useState<{ from: string; to: string; utr: string; snoFrom: string; snoTo: string } | null>(null);
 
   // Pending lists in his layout, for every date from 27-10 (or only the date chosen above)
   const printList = async (kind: 'naam' | 'jaanch') => {
@@ -202,12 +203,22 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
     } catch (err: any) { setMsg({ text: err.message, error: true }); }
   };
 
-  // Region / हॉकर वार UPI सूची (his five sheets in one window)
-  const openRegions = async () => {
+  // Region / हॉकर वार UPI सूची (his five sheets in one window): asked first for the dates and the region
+  const [regionOpts, setRegionOpts] = useState<{ from: string; to: string; region: string } | null>(null);
+  const [regionList, setRegionList] = useState<{ region_id: number; name: string }[]>([]);
+  const askRegions = () => {
+    setDayOpts(null);
+    setRegionOpts({ from: '2026-10-27', to: isoDay(new Date()), region: '' });
+    if (!regionList.length) fetch('/api/regions').then(r => r.json()).then(j => setRegionList((j.regions || [])
+      .map((r: any) => ({ region_id: Number(r.region_id), name: String(r.region_name || r.name || r.region_id) }))
+      .filter((r: any) => !/^\s*z/i.test(r.name))
+      .sort((x: any, y: any) => x.name.localeCompare(y.name, undefined, { numeric: true })))).catch(() => {});
+  };
+  const openRegions = async (opts: { from: string; to: string; region: string }) => {
     setMsg({ text: 'सूची बन रही है...' });
     try {
       const [a, b] = await Promise.all([
-        fetch(`/api/bank-milan?from=2026-10-27&to=${isoDay(new Date())}&show=all`, { cache: 'no-store' }).then(r => r.json()),
+        fetch(`/api/bank-milan?from=${opts.from}&to=${opts.to}&show=all`, { cache: 'no-store' }).then(r => r.json()),
         fetch('/api/bank-milan?report=receipts', { cache: 'no-store' }).then(r => r.json())
       ]);
       if (a.error || b.error) throw new Error(a.error || b.error);
@@ -218,7 +229,9 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
       }
       const names = new Map((all || []).map(c => [c.customer_id, c.region]));
       setMsg(null);
-      openHtml(regionsHtml(a.rows || [], b.receipts || {}, cid => ({ no: regionNo.get(cid) || 0, name: names.get(cid) || '' }), isoDay(new Date()), b.usual || {}, b.region_usual || {}));
+      setRegionOpts(null);
+      openHtml(regionsHtml(a.rows || [], b.receipts || {}, cid => ({ no: regionNo.get(cid) || 0, name: names.get(cid) || '' }), isoDay(new Date()), b.usual || {}, b.region_usual || {},
+        { from: opts.from, to: opts.to, regionNo: opts.region ? Number(opts.region) : undefined }));
     } catch (err: any) { setMsg({ text: err.message, error: true }); }
   };
 
@@ -415,13 +428,13 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
               <option value="app">App (वेबसाइट)</option>
             </select>
           </label>
-          <button onClick={() => setDayOpts({ from: day || from, to: day || to, utr: '' })} title="तारीखें, क्रम और (चाहें तो) किस UTR के बाद से — चुनकर छापें" className="px-2 py-1 bg-[#0A246A] text-white font-bold cursor-pointer">🖨 दिन की शीट</button>
+          <button onClick={() => { setRegionOpts(null); setDayOpts({ from: day || from, to: day || to, utr: '', snoFrom: '', snoTo: '' }); }} title="तारीखें, क्रम और (चाहें तो) किस UTR के बाद से — चुनकर छापें" className="px-2 py-1 bg-[#0A246A] text-white font-bold cursor-pointer">🖨 दिन की शीट</button>
           <button onClick={() => printBook('book')} title="27-10 से आज तक की सब जमा — नई पहले, पेज जोड़ी में (दोनों तरफ़ छपाई)" className="px-2 py-1 bg-[#1F4E78] text-white font-bold cursor-pointer">📒 पूरा रजिस्टर</button>
           <button onClick={() => printList('naam')} title="जिनका ग्राहक या रसीद नं. बाकी है — पूरा बैंक विवरण, नई तारीख पहले (A4 आड़ा)" className="px-2 py-1 bg-[#7A3B00] text-white font-bold cursor-pointer">📋 नाम / रसीद बाकी</button>
           <button onClick={() => printList('jaanch')} title="जिनका ग्राहक अभी तय नहीं — पुरानी तारीख पहले, लिखने के लिए खाली खाने (A4 आड़ा)" className="px-2 py-1 bg-[#7A3B00] text-white font-bold cursor-pointer">📋 बाकी जाँच</button>
           <button onClick={printDouble} title="जिन ग्राहकों ने बकाया से ₹5 से ज़्यादा जमा किया — डबल (UPI + हॉकर), दो रसीदें, एडवांस, पुराना एडवांस (A4 आड़ा)" className="px-2 py-1 bg-[#8B0000] text-white font-bold cursor-pointer">📋 डबल / ज़्यादा जमा</button>
           <button onClick={runCheck} title="पक्की जमा को पुराने सॉफ्टवेयर की रसीदों से मिलाएँ: फ़र्क, दोहरी, कई, रसीद नहीं — और जहाँ एक ही रसीद मिले वहाँ रसीद नं. भरें" className="px-2 py-1 bg-[#004D40] text-white font-bold cursor-pointer">🔎 SQL जाँच</button>
-          <button onClick={openRegions} title="Region वार और हॉकर वार UPI सूची, सारांश के साथ — पाँच सूचियाँ, ऊपर से चुनें और छापें" className="px-2 py-1 bg-[#1F4E78] text-white font-bold cursor-pointer">📋 Region / हॉकर</button>
+          <button onClick={askRegions} title="Region वार और हॉकर वार UPI सूची, सारांश के साथ — पाँच सूचियाँ, ऊपर से चुनें और छापें" className="px-2 py-1 bg-[#1F4E78] text-white font-bold cursor-pointer">📋 Region / हॉकर</button>
           <label title="हिमांशु का पैकेज: Bank_Milaan_Master.csv और edits.jsonl दोनों एक साथ चुनें" className="px-2 py-1 bg-[#E6F4FE] hover:bg-[#C8E8FA] border border-[#006699] text-blue-900 font-bold cursor-pointer whitespace-nowrap">
             हिमांशु पैकेज
             <input type="file" multiple accept=".csv,.jsonl,text/csv" className="hidden" onChange={e => { const fs = Array.from(e.target.files || []); e.target.value = ''; if (fs.length) importPackage(fs); }} />
@@ -433,6 +446,23 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
           <input value={typed} onChange={e => setTyped(e.target.value)} placeholder="खोजें (सब जमा में): नाम हिंदी/English, ग्राहक नं., UPI ID, मोबाइल, UTR, राशि, रसीद नं..." className="flex-1 min-w-[160px] px-1.5 py-1 border border-[#7F9DB9] bg-white" />
           <button onClick={() => load()} title="फिर से लोड करें" className="px-2 py-1 border border-[#808080] bg-white font-bold cursor-pointer">↻</button>
         </div>
+
+        {regionOpts && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0 px-2 py-1.5 bg-blue-50 border border-[#1F4E78]">
+            <b className="text-[#1F4E78]">📋 Region / हॉकर:</b>
+            <span className="font-bold">तारीख</span>
+            <DateInput value={regionOpts.from} onValue={v => setRegionOpts(o => (o ? { ...o, from: v } : o))} className="px-1 border border-[#7F9DB9] bg-white" />
+            <span>से</span>
+            <DateInput value={regionOpts.to} onValue={v => setRegionOpts(o => (o ? { ...o, to: v } : o))} className="px-1 border border-[#7F9DB9] bg-white" />
+            <span className="font-bold ml-2">Region</span>
+            <select value={regionOpts.region} onChange={e => setRegionOpts(o => (o ? { ...o, region: e.target.value } : o))} className="px-1 py-0.5 border border-[#1F4E78] bg-white font-bold">
+              <option value="">सब Region (हर Region नए पेज पर)</option>
+              {regionList.map(r => <option key={r.region_id} value={r.region_id}>{r.name}</option>)}
+            </select>
+            <button onClick={() => { if (!regionOpts.from || !regionOpts.to) { setMsg({ text: 'तारीखें भरें', error: true }); return; } openRegions(regionOpts); }} className="px-3 py-1 bg-[#1F4E78] text-white font-bold cursor-pointer">खोलें</button>
+            <button onClick={() => setRegionOpts(null)} className="px-2 py-1 border border-slate-400 bg-white cursor-pointer">बंद</button>
+          </div>
+        )}
 
         {dayOpts && (
           <div className="flex flex-wrap items-center gap-2 shrink-0 px-2 py-1.5 bg-blue-50 border border-[#0A246A]">
@@ -446,7 +476,11 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
             <select value={sheetOrder} onChange={e => setSheetOrder(e.target.value as SheetOrder)} title="किस क्रम में छपे" className="px-1 py-0.5 border border-[#0A246A] bg-white font-bold text-[#0A246A]">
               {SHEET_ORDERS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
             </select>
-            <button onClick={() => { if (!dayOpts.from || !dayOpts.to) { setMsg({ text: 'तारीखें भरें', error: true }); return; } printBook('day', dayOpts); }} className="px-3 py-1 bg-[#0A246A] text-white font-bold cursor-pointer">छापें</button>
+            <span className="font-bold ml-2">क्र.</span>
+            <input value={dayOpts.snoFrom} onChange={e => setDayOpts(o => (o ? { ...o, snoFrom: e.target.value.replace(/\D/g, '') } : o))} placeholder="से" inputMode="numeric" title="शीट पर क्र. (सीरियल नं.) — इस नंबर से" className="w-14 px-1.5 py-0.5 border border-[#7F9DB9] bg-white font-mono text-center" />
+            <span>–</span>
+            <input value={dayOpts.snoTo} onChange={e => setDayOpts(o => (o ? { ...o, snoTo: e.target.value.replace(/\D/g, '') } : o))} placeholder="तक" inputMode="numeric" title="इस क्र. तक (खाली = आखिर तक)" className="w-14 px-1.5 py-0.5 border border-[#7F9DB9] bg-white font-mono text-center" />
+            <button onClick={() => { if (!dayOpts.from || !dayOpts.to) { setMsg({ text: 'तारीखें भरें', error: true }); return; } if (dayOpts.snoFrom && dayOpts.snoTo && Number(dayOpts.snoFrom) > Number(dayOpts.snoTo)) { setMsg({ text: 'क्र. "से" "तक" से बड़ा है', error: true }); return; } printBook('day', dayOpts); }} className="px-3 py-1 bg-[#0A246A] text-white font-bold cursor-pointer">छापें</button>
             <button onClick={() => setDayOpts(null)} className="px-2 py-1 border border-slate-400 bg-white cursor-pointer">बंद</button>
           </div>
         )}

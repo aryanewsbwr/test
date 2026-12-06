@@ -54,16 +54,17 @@ function nameCell(r: RegisterRow) {
 
 const incomplete = (r: RegisterRow) => r.status !== 'out' && (!isConfirmed(r) || !r.receipt_no);
 
-function dataRow(r: RegisterRow, h: number) {
-  if (r.blank) return `<tr class="paytm" style="height:${h}mm"><td></td><td></td><td>↳</td><td></td><td></td><td></td><td></td><td></td></tr>`;
+// sno: the credit's क्र. on the sheet (none for a split part or a blank line)
+function dataRow(r: RegisterRow, h: number, sno: number | '' = '') {
+  if (r.blank) return `<tr class="paytm" style="height:${h}mm"><td></td><td></td><td></td><td>↳</td><td></td><td></td><td></td><td></td><td></td></tr>`;
   const part = !!r.parent_key;
   return `<tr class="${incomplete(r) ? 'todo' : ''}" style="height:${h}mm">
-<td>${dm(r.credit_date)}</td><td>${part ? '' : esc(utrOf(r))}</td>
+<td class="sno">${sno}</td><td>${dm(r.credit_date)}</td><td>${part ? '' : esc(utrOf(r))}</td>
 <td>${part ? '↳ ' : ''}${esc(r.payer_name || '')}</td><td>${esc(r.payer_mobile || '')}</td>
 <td class="amt">${money(r.amount)}</td><td class="name">${nameCell(r)}</td>
 <td class="rec">${esc(r.receipt_no || '')}</td><td class="hk">${esc(r.hawker || '')}</td></tr>`;
 }
-const bandRow = (iso: string) => `<tr class="band" style="height:${BAND}mm"><td colspan="8">${dmy(iso)}</td></tr>`;
+const bandRow = (iso: string) => `<tr class="band" style="height:${BAND}mm"><td colspan="9">${dmy(iso)}</td></tr>`;
 
 // The bank statement's own order (date, then Txn No letter, then the number, largest first)
 const txnOf = (r: RegisterRow) => { const m = /^([A-Z]*)(\d+)/.exec(String(r.txn_no || '')); return m ? [m[1], Number(m[2])] as const : ['~', 0] as const; };
@@ -113,12 +114,23 @@ function byDay(rows: RegisterRow[], newestFirst: boolean, order: SheetOrder = 'o
   return newestFirst ? list.reverse() : list;
 }
 
-const COLS = '<colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><col class="c5"><col class="c6"><col class="c7"><col class="c8"></colgroup>';
-const HEAD = '<thead><tr><th>तारीख</th><th>UTR</th><th>भेजने वाला</th><th>मोबाइल</th><th>राशि ₹</th><th>ग्राहक का नाम</th><th>रसीद नं.</th><th>हॉकर</th></tr></thead>';
+const COLS = '<colgroup><col class="c0"><col class="c1"><col class="c2"><col class="c3"><col class="c4"><col class="c5"><col class="c6"><col class="c7"><col class="c8"></colgroup>';
+const HEAD = '<thead><tr><th>क्र.</th><th>तारीख</th><th>UTR</th><th>भेजने वाला</th><th>मोबाइल</th><th>राशि ₹</th><th>ग्राहक का नाम</th><th>रसीद नं.</th><th>हॉकर</th></tr></thead>';
 
-export function registerHtml(rows: RegisterRow[], mode: 'day' | 'book', order: SheetOrder = 'old'): string {
-  const days = byDay(rows, mode === 'book' || (mode === 'day' && order === 'new'), mode === 'day' ? order : 'old', mode === 'day');
-  const credits = rows.filter(r => !r.parent_key);
+/** क्र. range for the day sheet: only the credits numbered from..to (both may be left empty) */
+export interface SnoRange { from?: number; to?: number }
+
+export function registerHtml(rows: RegisterRow[], mode: 'day' | 'book', order: SheetOrder = 'old', range: SnoRange = {}): string {
+  let days = byDay(rows, mode === 'book' || (mode === 'day' && order === 'new'), mode === 'day' ? order : 'old', mode === 'day');
+  // क्र.: each credit numbered 1, 2, 3 ... in the order it is printed (split parts and blank lines go with it)
+  const sno = new Map<string, number>();
+  let n = 0;
+  for (const [, list] of days) for (const r of list) if (!r.parent_key) sno.set(r.key, ++n);
+  const owner = (r: RegisterRow) => sno.get(r.parent_key ? r.parent_key : r.key) || 0;
+  const lo = Number(range.from) || 1, hi = Number(range.to) || Infinity;
+  const ranged = lo > 1 || hi < Infinity;
+  if (ranged) days = days.map(([d, list]) => [d, list.filter(r => owner(r) >= lo && owner(r) <= hi)] as [string, RegisterRow[]]).filter(([, list]) => list.length);
+  const credits = days.flatMap(([, list]) => list.filter(r => !r.parent_key && !r.blank));
   const sortedDays = days.map(([d]) => d).sort();
   const first = sortedDays[0] || '', last = sortedDays[sortedDays.length - 1] || '';
   const lineCount = days.reduce((n, [, list]) => n + list.length, 0);
@@ -135,7 +147,7 @@ export function registerHtml(rows: RegisterRow[], mode: 'day' | 'book', order: S
     const fixed = days.length * BAND;
     if (lineCount * ROW + fixed > CAP_FIRST) rowH = Math.max(ROW_MIN, Math.floor(((CAP_FIRST - fixed) / lineCount) * 10) / 10);
   }
-  const blank = (h: number): Item => ({ h, html: `<tr style="height:${h}mm"><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>` });
+  const blank = (h: number): Item => ({ h, html: `<tr style="height:${h}mm"><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>` });
   const paginate = (list: Item[]) => {
     const pages: Item[][] = [[]];
     let left = CAP_FIRST;
@@ -149,7 +161,7 @@ export function registerHtml(rows: RegisterRow[], mode: 'day' | 'book', order: S
   let fillAt = 0;
   days.forEach(([d, list], i) => {
     items.push({ h: BAND, html: bandRow(d) });
-    for (const r of list) items.push({ h: rowH, html: dataRow(r, rowH) });
+    for (const r of list) items.push({ h: rowH, html: dataRow(r, rowH, r.parent_key ? '' : sno.get(r.key) || '') });
     if (mode === 'book' && i === 0) fillAt = items.length;      // book: blanks right after the latest day
   });
   // Day sheet: blanks at the end; newest-first order puts them at the top, to write newer credits above
@@ -160,7 +172,7 @@ export function registerHtml(rows: RegisterRow[], mode: 'day' | 'book', order: S
   const { pages } = paginate(items);
   // Duplex: an even number of pages, the last one blank when needed
   const evenPage = mode === 'book' && pages.length % 2 === 1;
-  const title = `बैंक जमा रजिस्टर — ${first ? dmy(first) : ''} से ${last ? dmy(last) : ''}`;
+  const title = `बैंक जमा रजिस्टर — ${first ? dmy(first) : ''} से ${last ? dmy(last) : ''}${ranged ? ` · क्र. ${lo}–${hi === Infinity ? n : Math.min(hi, n)}` : ''}`;
 
   return `<!doctype html><html lang="hi"><head><meta charset="utf-8"><title>${esc(title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -191,8 +203,9 @@ export function registerHtml(rows: RegisterRow[], mode: 'day' | 'book', order: S
   .blankpage { height: 5mm; }
   thead tr { height: 7mm; }
   th { height: auto; padding: 0 1mm; }
-  col.c1 { width: 6% } col.c2 { width: 7% } col.c3 { width: 10.5% } col.c4 { width: 11% } col.c5 { width: 5.5% }
-  col.c6 { width: 40% } col.c7 { width: 13.5% } col.c8 { width: 6.5% }
+  col.c0 { width: 4% } col.c1 { width: 6% } col.c2 { width: 7% } col.c3 { width: 10% } col.c4 { width: 10.5% } col.c5 { width: 5.5% }
+  col.c6 { width: 37.5% } col.c7 { width: 13% } col.c8 { width: 6.5% }
+  td.sno { text-align: right; color: #333; font-size: 7.8pt; }
 </style></head><body>
 <h1>${esc(title)} <small>हल्के “?” वाले नाम पक्के नहीं · ${credits.length} जमा, ₹${money(credits.reduce((s, r) => s + Number(r.amount), 0))}</small></h1>
 ${pages.map((pg, i) => `<table class="${i < pages.length - 1 || evenPage ? 'brk' : ''}">${COLS}${HEAD}<tbody>${pg.map(it => it.html).join('')}</tbody></table>`).join('')}${evenPage ? '<div class="blankpage">&nbsp;</div>' : ''}
@@ -200,8 +213,8 @@ ${pages.map((pg, i) => `<table class="${i < pages.length - 1 || evenPage ? 'brk'
 }
 
 // Opens the register in its own window and prints it once the Hindi font has loaded
-export function printRegister(rows: RegisterRow[], mode: 'day' | 'book', order: SheetOrder = 'old') {
-  const html = registerHtml(rows, mode, order).replace('</body>', `<script>
+export function printRegister(rows: RegisterRow[], mode: 'day' | 'book', order: SheetOrder = 'old', range: SnoRange = {}) {
+  const html = registerHtml(rows, mode, order, range).replace('</body>', `<script>
   window.onload = function () {
     var go = function () { setTimeout(function () { window.focus(); window.print(); }, 300); };
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(go); else go();
