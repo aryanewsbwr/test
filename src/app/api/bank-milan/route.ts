@@ -79,9 +79,10 @@ async function recentReceipts() {
   receiptCache = { at: Date.now(), rows };
   return rows;
 }
-// The newest 8000 receipts, in 8 reads of 1000 at once (one read gives at most 1000 rows: it used to see only those)
+// The newest 3000 receipts (about 3 weeks), in 3 reads of 1000 at once (one read gives at most 1000 rows: it used to
+// see only those). The automatic receipt link reads its customers in full separately.
 async function readRecentReceipts() {
-  const pages = await Promise.all(Array.from({ length: 8 }, (_, i) =>
+  const pages = await Promise.all(Array.from({ length: 3 }, (_, i) =>
     db.from(`receipt${fySuffix()}`).select('customer_id, recp_no, mal_recp_amt, recp_date, remarks')
       .order('id', { ascending: false }).range(i * 1000, i * 1000 + 999)));
   if (pages.some(p => p.error)) return [];
