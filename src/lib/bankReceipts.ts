@@ -8,7 +8,7 @@ import { oldMonth } from './oldSoftwareExport';
 import { supabaseAdmin as db } from './supabaseAdmin';
 import { fySuffix } from './financialYear';
 import { monthName } from './mobile';
-import { inBooks, nextInBooks } from './upiBookNumbers';
+import { inBooks, nextInBooks, booksToMake } from './upiBookNumbers';
 import { receiptDay } from './bankDouble';
 
 // The UPI receipt books: the books allotted to "dukan" in Receipt Allotment that start at 60001 or higher
@@ -139,22 +139,68 @@ export async function checkForReceipts(keys: string[], force: string[]): Promise
   });
 }
 
-// The next numbers of the UPI book, for the preview (the real numbers are taken inside the transaction)
-export async function nextUpiNumbers(count: number): Promise<string[]> {
+/** The highest UPI-series number already used (receipts and the bank register) inside the books */
+async function lastUpiUsed(books: [number, number][]): Promise<number> {
   const table = `receipt${fySuffix()}`;
-  const books = await upiBooks();
   let top = 0;
   const take = (v: any) => { const n = Number(v); if (inBooks(n, books) && n > top) top = n; };
   const { data } = await db.from(table).select('remarks').ilike('remarks', '%6____%').order('id', { ascending: false }).limit(3000);
   for (const r of data || []) { try { const x = JSON.parse(r.remarks || '{}'); take(x.manual_rep_no); take(x.mal_rep_no); } catch { /* */ } }
   const { data: reg } = await db.from('bank_credits').select('receipt_no').gte('receipt_no', String(UPI_SERIES_FROM)).lte('receipt_no', String(UPI_SERIES_TO));
   for (const r of reg || []) take(r.receipt_no);
-  // The same walk as the database makes: one after the last used, on to the next book when one is full
+  return top;
+}
+
+/** The end of the highest UPI-series book held by anyone (a new book starts after it) */
+async function highestUpiBookEnd(): Promise<number> {
+  const { data } = await db.from(`receiptissue${fySuffix()}`).select('ReceiptFrom, ReceiptTo');
+  let hi = UPI_SERIES_FROM - 1;
+  for (const b of data || []) {
+    const f = Number((b as any).ReceiptFrom), t = Number((b as any).ReceiptTo);
+    if (f >= UPI_SERIES_FROM && f <= UPI_SERIES_TO && t > hi) hi = t;
+  }
+  return hi;
+}
+
+/**
+ * Before UPI receipts are made: when the books allotted to dukan have fewer free numbers than needed, the next
+ * book(s) of 300 are allotted to dukan in Receipt Allotment by themselves (today's date), like a book given there.
+ * Returns the books (with the new ones) and the new ones, for the pop-up.
+ */
+export async function ensureUpiBooks(count: number): Promise<{ books: [number, number][]; made: [number, number][] }> {
+  const books = await upiBooks();
+  const last = await lastUpiUsed(books);
+  const made = booksToMake(last, books, count, await highestUpiBookEnd());
+  if (!made.length) return { books, made };
+  const { data: collect } = await db.from('collect').select('Collect_id, name');
+  const dukan = (collect || []).find((c: any) => String(c.name || '').trim().toLowerCase() === 'dukan');
+  if (!dukan) throw new Error('"dukan" collector नहीं मिला — Collection Agent में बनाएँ');
+  const table = `receiptissue${fySuffix()}`;
+  const { data: mine } = await db.from(table).select('sno').eq('Collect_id', dukan.Collect_id);
+  let sno = Math.max(0, ...(mine || []).map((x: any) => Number(x.sno) || 0));
+  const ist = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
+  for (const [f, t] of made) {
+    sno++;
+    const { error } = await db.from(table).insert({ sno, Collect_id: dukan.Collect_id, ReceiptFrom: String(f), ReceiptTo: String(t), IssueDate: ist, RecDate: null });
+    if (error) throw new Error(`नई UPI बुक ${f}-${t} नहीं बनी: ${error.message}`);
+  }
+  return { books: [...books, ...made].sort((a, b) => a[0] - b[0]), made };
+}
+
+// The next numbers of the UPI books, for the preview (the real numbers are taken inside the transaction)
+export async function nextUpiNumbers(count: number): Promise<string[]> {
+  const books = await upiBooks();
+  const last = await lastUpiUsed(books);
+  // Numbers past the last book show in the preview from the book that will be made (marked "नई बुक")
+  const upcoming = booksToMake(last, books, count, await highestUpiBookEnd());
+  const all = [...books, ...upcoming].sort((a, b) => a[0] - b[0]);
+  const isNew = (n: number) => upcoming.some(([f, t]) => n >= f && n <= t);
+  let top = last;
   const out: string[] = [];
   for (let i = 0; i < count; i++) {
-    const n = nextInBooks(top, books);
+    const n = nextInBooks(top, all);
     if (n === null) { out.push('बुक भर गई'); continue; }
-    out.push(String(n));
+    out.push(isNew(n) ? `${n} (नई बुक)` : String(n));
     top = n;
   }
   return out;
@@ -163,7 +209,7 @@ export async function nextUpiNumbers(count: number): Promise<string[]> {
 // Makes the receipts for the rows that passed (and the forced ones) in one transaction
 export async function makeReceiptBatch(rows: PreviewRow[], user: string, credits: Map<string, any>) {
   const ok = rows.filter(r => r.state === 'ok');
-  if (!ok.length) return { batch: '', made: [] as any[] };
+  if (!ok.length) return { batch: '', made: [] as any[], newBooks: [] as string[] };
   const batch = `B${Date.now().toString(36).toUpperCase()}`;
   const now = new Date();
   const ist = new Date(now.getTime() + 5.5 * 3600000);
@@ -177,14 +223,15 @@ export async function makeReceiptBatch(rows: PreviewRow[], user: string, credits
       payer: credits.get(r.key)?.payer_name || ''
     }
   }));
-  const books = await upiBooks();
+  // A new book of 300 is allotted to dukan by itself when the old ones are full (shown in a pop-up)
+  const { books, made: newBooks } = await ensureUpiBooks(ok.length);
   if (!books.length) throw new Error('dukan को कोई UPI रसीद बुक (60001 या ऊपर) नहीं दी गई — Receipt Allotment में बुक दें');
   const { data, error } = await db.rpc('make_upi_receipts_books', { p_table: `receipt${fySuffix()}`, p_rows: payload, p_batch: batch, p_user: user, p_today: today, p_books: books });
   if (error) {
     if (/make_upi_receipts_books/.test(error.message) && /not find|does not exist|schema cache/i.test(error.message)) throw new Error('पहले supabase/upi_receipt_books.sql एक बार Supabase में चलाएँ (नई UPI बुक के लिए)');
     throw new Error(`कोई रसीद नहीं बनी: ${error.message}`);
   }
-  return { batch, made: (data as any[]) || [] };
+  return { batch, made: (data as any[]) || [], newBooks: newBooks.map(([f, t]) => `${f}-${t}`) };
 }
 
 export async function undoBatch(batch: string, user: string) {

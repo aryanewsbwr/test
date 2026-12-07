@@ -40,6 +40,11 @@ export default function BankReceiptDialog({ keys, onClose, onDone }: { keys: str
     try {
       const out = await post({ action: 'make_receipts', keys, force: Array.from(force) });
       setResult({ batch: out.batch, made: out.made || [], held: out.held || [], note: out.balance_note || '' });
+      // The old UPI books were full: a new book of 300 was allotted to dukan by itself
+      if (out.new_books?.length) {
+        const books = out.new_books.map((b: string) => `• ${b}`).join('\n');
+        alert(`📗 पुरानी UPI रसीद बुक भर गई थी।\n\nनई बुक बनाई गई और dukan के नाम दी गई (Receipt Allotment में दिखेगी):\n${books}\n\nरसीदें इसी नई बुक से बनीं।`);
+      }
       onDone();
     } catch (e: any) { setError(e.message); }
     finally { setBusy(false); }

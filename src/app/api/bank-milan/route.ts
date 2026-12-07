@@ -580,7 +580,7 @@ export async function POST(req: NextRequest) {
       const { data: credits } = await db.from('bank_credits').select('key, payer_name').in('key', keys);
       const result = await makeReceiptBatch(rows, user, new Map((credits || []).map((c: any) => [c.key, c])));
       const balanceNote = await refreshAfterReceipts(rows.filter(r => r.state === 'ok').map(r => ({ customer_id: r.customer_id, month: r.month })));
-      return NextResponse.json({ ok: true, batch: result.batch, made: result.made, held: rows.filter(r => r.state !== 'ok'), balance_note: balanceNote });
+      return NextResponse.json({ ok: true, batch: result.batch, made: result.made, held: rows.filter(r => r.state !== 'ok'), balance_note: balanceNote, new_books: result.newBooks });
     }
     if (body.action === 'undo_receipts') {
       const allowed = await refuseWithout(req, 'can_manage_users');
