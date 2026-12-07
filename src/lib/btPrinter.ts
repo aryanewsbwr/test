@@ -36,8 +36,26 @@ async function findWriter(server: any) {
   throw new Error('इस प्रिंटर में प्रिंट वाली Bluetooth सेवा नहीं मिली (BLE नहीं है) — पुराना तरीका (RawBT) इस्तेमाल करें');
 }
 
+const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+// Samsung phones (S24 Ultra too) often fail the first Bluetooth connection ("Connection attempt failed",
+// "GATT operation failed"): up to 3 tries, a short pause between, and a pause after connecting before asking
+// the printer anything
 async function open(dev: any) {
-  const server = dev.gatt.connected ? dev.gatt : await dev.gatt.connect();
+  let server: any = null;
+  let last: any = null;
+  for (let attempt = 1; attempt <= 3 && !server; attempt++) {
+    try {
+      server = dev.gatt.connected ? dev.gatt : await dev.gatt.connect();
+      await wait(400);
+      if (!server.connected) { server = null; throw new Error('disconnected right after connecting'); }
+    } catch (e) {
+      last = e;
+      try { dev.gatt.disconnect(); } catch { /* not connected */ }
+      await wait(700 * attempt);
+    }
+  }
+  if (!server) throw last || new Error('connection failed');
   writer = await findWriter(server);
   device = dev;
   try { localStorage.setItem(SAVED, dev.id); } catch { /* private mode */ }
@@ -103,6 +121,37 @@ async function htmlToPicture(innerHtml: string, css: string): Promise<HTMLCanvas
   } finally {
     frame.remove();
   }
+}
+
+/** A Bluetooth error in plain words, with what to do */
+export function explainBluetoothError(e: any): string {
+  const m = String(e?.message || e || '');
+  if (/cancel|chosen|User cancelled/i.test(m)) return 'प्रिंटर नहीं चुना';
+  if (/Bluetooth adapter not available|adapter is off|Bluetooth is turned off/i.test(m)) return 'फ़ोन का Bluetooth बंद है — चालू करें';
+  if (/permission|not allowed|NotAllowed/i.test(m)) return 'Chrome को Bluetooth / Location की अनुमति दें (Settings › Apps › Chrome › Permissions › Nearby devices)';
+  if (/Connection attempt failed|connection failed|GATT|NetworkError|disconnected/i.test(m)) {
+    return `प्रिंटर से जुड़ नहीं पाए (${m}). जाँचें: 1) प्रिंटर चालू हो, 2) RawBT या कोई दूसरा ऐप उससे जुड़ा न हो — बंद करें, 3) फ़ोन की Bluetooth Settings में MTP-II "Connected" दिखे तो Disconnect करें, फिर दोबारा प्रिंट दबाएँ`;
+  }
+  return m;
+}
+
+/** What the printer reports (its name and Bluetooth services), to find out why printing fails */
+export async function checkPrinter(): Promise<string> {
+  const bt = (navigator as any).bluetooth;
+  if (!bt) return 'इस ब्राउज़र में Web Bluetooth नहीं है';
+  const dev = device || await bt.requestDevice({ acceptAllDevices: true, optionalServices: PRINTER_SERVICES.map(([x]) => x) });
+  const lines = [`नाम: ${dev.name || '(बिना नाम)'}`];
+  try {
+    const server = dev.gatt.connected ? dev.gatt : await dev.gatt.connect();
+    await wait(400);
+    lines.push('जुड़ा: हाँ');
+    const services = await server.getPrimaryServices().catch(() => []);
+    lines.push(`सेवाएँ: ${services.map((x: any) => x.uuid.slice(0, 8)).join(', ') || 'कोई नहीं'}`);
+    try { await findWriter(server); lines.push('प्रिंट सेवा: मिली ✓'); } catch (e: any) { lines.push(`प्रिंट सेवा: नहीं मिली`); }
+  } catch (e: any) {
+    lines.push(`जुड़ा: नहीं — ${e?.message || e}`);
+  }
+  return lines.join(' · ');
 }
 
 /** Prints one bill / receipt (its card HTML and the 58mm CSS) on the Bluetooth printer */

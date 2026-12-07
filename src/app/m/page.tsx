@@ -7,7 +7,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { renderSingleThermalBillHtml, printBillsThermal58mm, THERMAL_58MM_CSS, renderPaymentReceiptHtml, printPaymentReceipt58mm, type PaymentSlip } from '@/lib/billThermalExport';
 import { startKeepAwake } from '@/lib/keepAwake';
-import { bluetoothPossible, printOnBluetooth } from '@/lib/btPrinter';
+import { bluetoothPossible, printOnBluetooth, explainBluetoothError, checkPrinter } from '@/lib/btPrinter';
 
 type View = 'loading' | 'login' | 'home' | 'search' | 'customer' | 'pay' | 'confirm' | 'done' | 'dues' | 'voice' | 'later'
   | 'stop' | 'start' | 'extra' | 'change-confirm' | 'change-done';
@@ -622,17 +622,20 @@ function BluetoothPrintButton({ cardHtml }: { cardHtml: string }) {
   const go = async () => {
     setBusy(true); setError(''); setStep('');
     try { await printOnBluetooth(cardHtml, THERMAL_58MM_CSS, setStep); }
-    catch (e: any) {
-      const m = String(e?.message || e);
-      setError(/cancel|chosen|User cancelled/i.test(m) ? T('प्रिंटर नहीं चुना') : m);
-      setStep('');
-    } finally { setBusy(false); }
+    catch (e: any) { setError(explainBluetoothError(e)); setStep(''); }
+    finally { setBusy(false); }
+  };
+  const check = async () => {
+    setBusy(true); setError(''); setStep('जाँच रहे हैं...');
+    try { setStep(await checkPrinter()); } catch (e: any) { setError(explainBluetoothError(e)); setStep(''); }
+    finally { setBusy(false); }
   };
   return (
     <div className="col-span-2 space-y-1">
       <BigButton disabled={busy || !cardHtml} onClick={go}>🖨 {busy ? T('छप रहा है...') : T('Bluetooth प्रिंट (MTP-II)')}</BigButton>
       {step && <p className="text-center text-[16px] font-bold" style={{ color: C.green }}>{step}</p>}
       {error && <p className="text-center text-[16px] font-bold" style={{ color: C.red }}>{error}</p>}
+      {error && <button onClick={check} disabled={busy} className="w-full text-[15px] underline" style={{ color: C.grey }}>{T('प्रिंटर जाँच (स्क्रीनशॉट भेजें)')}</button>}
     </div>
   );
 }
