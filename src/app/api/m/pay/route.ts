@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin';
 import { fySuffix } from '@/lib/financialYear';
 import {
-  mobileCaller, canSeeRegion, balancesFor, latestBill, collectorName, todayIndia
+  mobileCaller, canSeeRegion, balancesFor, latestBill, todayIndia
 } from '@/lib/mobile';
 
 export const dynamic = 'force-dynamic';
@@ -19,6 +19,7 @@ const round = (n: number) => Math.round(n * 100) / 100;
 // The staff app's Ml. No. series: 65001 upwards. The highest one used this year, plus one.
 const APP_RECEIPT_FROM = 65001;
 const APP_RECEIPT_TO = 69999;
+const APP_AGENT = 'Dukan(m)';
 async function nextAppReceiptNo(table: string): Promise<number> {
   let top = APP_RECEIPT_FROM - 1;
   const take = (v: any) => { const n = Number(v); if (n >= APP_RECEIPT_FROM && n <= APP_RECEIPT_TO && n > top) top = n; };
@@ -36,7 +37,7 @@ async function nextAppReceiptNo(table: string): Promise<number> {
 export async function POST(req: NextRequest) {
   const caller = await mobileCaller(req);
   if (caller instanceof NextResponse) return caller;
-  const { user, staff } = caller;
+  const { user } = caller;
   if (!caller.access.payments.write) return NextResponse.json({ error: 'आपको पैसे जमा करने की अनुमति नहीं है' }, { status: 403 });
 
   try {
@@ -72,7 +73,9 @@ export async function POST(req: NextRequest) {
     const appNo = await nextAppReceiptNo(table);
 
     const today = todayIndia();
-    const [balances, bill, agent] = await Promise.all([balancesFor([customerId]), latestBill(customerId), collectorName(staff?.collect_id)]);
+    // Every receipt made in the staff app is under the hawker "Dukan(m)" (Rahul, 7 Dec 2026), whoever makes it
+    const agent = APP_AGENT;
+    const [balances, bill] = await Promise.all([balancesFor([customerId]), latestBill(customerId)]);
     const before = balances.get(customerId) || 0;
     const after = round(before - amount);
 
