@@ -254,7 +254,7 @@ export default function ReceiptAllotmentForm({ onClose }: ReceiptAllotmentFormPr
 
       const data = await res.json();
       if (data.success) {
-        setStatusMsg({ text: data.message || 'Receipt allotment saved successfully!' });
+        setStatusMsg({ text: isEditing ? `✓ बुक SNO ${editingSno} सुधारी गई (${fromNum}–${toNum}, Allot ${allotDate || getTodayStr()}${recDate ? `, Return ${recDate}` : ''})` : (data.message || 'Receipt allotment saved successfully!') });
         setAllotments(data.allotments || []);
         setAllAllotments(data.all_allotments || []);
         clearInputs();
@@ -438,6 +438,11 @@ export default function ReceiptAllotmentForm({ onClose }: ReceiptAllotmentFormPr
         {/* 3. The Authentic Allotment Data Grid (Matching media_1791524917718_364a84c2.png) */}
         <div className="border border-t-[#808080] border-l-[#808080] border-r-white border-b-white flex flex-col overflow-hidden">
           
+          {allotments.length > 0 && (
+            <div className="px-2 py-1 text-[11px] font-bold text-[#0A246A] bg-blue-50 border-b border-[#808080]">
+              ✏ किसी बुक की तारीख या नंबर सुधारने के लिए उसकी लाइन पर क्लिक करें (नीचे बदलें, फिर Update)
+            </div>
+          )}
           {/* Header Bar */}
           <div className="bg-[#D8D8D8] text-black text-xs font-bold grid grid-cols-12 border-b border-[#808080] py-1 text-center shadow-xs">
             <span className="col-span-2 border-r border-[#808080]">SNO</span>
@@ -467,6 +472,9 @@ export default function ReceiptAllotmentForm({ onClose }: ReceiptAllotmentFormPr
                     <span className="col-span-2 border-r border-[#4D5B68]">{a.allot_date}</span>
                     <span className="col-span-2 flex items-center justify-center gap-1">
                       <span>{a.rec_date && a.rec_date !== '-' ? a.rec_date : '-'}</span>
+                      {!isSelected && (
+                        <span className="ml-1 px-1 rounded bg-white/15 text-[10px] text-yellow-200" title="इस बुक को सुधारें">✏ सुधारें</span>
+                      )}
                       {isSelected && (
                         <button
                           type="button"
@@ -491,11 +499,11 @@ export default function ReceiptAllotmentForm({ onClose }: ReceiptAllotmentFormPr
         </div>
 
         {/* 4. Entry / Editor Controls Row */}
-        <div className="bg-[#ECE9D8] p-2.5 border border-[#808080] flex items-center justify-between gap-2 text-xs">
+        <div className={`p-2.5 border flex items-center justify-between gap-2 text-xs ${isEditing ? 'bg-amber-100 border-amber-500' : 'bg-[#ECE9D8] border-[#808080]'}`}>
           
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-bold text-[#000080]">
-              {isEditing ? `Edit Allotment #${editingSno}:` : 'New Allotment:'}
+              {isEditing ? `✏ बुक SNO ${editingSno} सुधार रहे हैं:` : 'New Allotment:'}
             </span>
 
             {/* Receipt From */}
@@ -584,8 +592,9 @@ export default function ReceiptAllotmentForm({ onClose }: ReceiptAllotmentFormPr
             {isEditing && (
               <button
                 type="button"
-                onClick={clearInputs}
+                onClick={() => { clearInputs(); setSelectedRowIndex(null); }}
                 className="px-2 py-0.5 bg-white hover:bg-slate-100 border border-slate-500 font-bold text-[11px] cursor-pointer"
+                title="सुधार छोड़ें, नई बुक डालें"
               >
                 Cancel
               </button>
@@ -602,7 +611,7 @@ export default function ReceiptAllotmentForm({ onClose }: ReceiptAllotmentFormPr
               className="px-5 py-1 bg-gradient-to-b from-[#E0F7FA] to-[#B2EBF2] hover:from-[#B2EBF2] hover:to-[#80DEEA] border border-[#00838F] shadow-sm transform -skew-x-12 cursor-pointer flex items-center justify-center gap-1 text-xs font-bold text-black disabled:opacity-50 min-w-[85px]"
             >
               <span className="transform skew-x-12 flex items-center gap-1">
-                💾 <u>S</u>ave
+                💾 {isEditing ? 'Update' : <><u>S</u>ave</>}
               </span>
             </button>
             <button 
