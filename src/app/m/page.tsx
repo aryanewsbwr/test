@@ -7,7 +7,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { renderSingleThermalBillHtml, printBillsThermal58mm, THERMAL_58MM_CSS, renderPaymentReceiptHtml, printPaymentReceipt58mm, type PaymentSlip } from '@/lib/billThermalExport';
 import { startKeepAwake } from '@/lib/keepAwake';
-import { bluetoothPossible, printOnBluetooth, explainBluetoothError, checkPrinter } from '@/lib/btPrinter';
+import { bluetoothPossible, printOnBluetooth, explainBluetoothError, checkPrinter, bleForgets } from '@/lib/btPrinter';
 
 type View = 'loading' | 'login' | 'home' | 'search' | 'customer' | 'pay' | 'confirm' | 'done' | 'dues' | 'voice' | 'later'
   | 'stop' | 'start' | 'extra' | 'change-confirm' | 'change-done';
@@ -618,10 +618,11 @@ function BluetoothPrintButton({ cardHtml }: { cardHtml: string }) {
   const [step, setStep] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [forgets, setForgets] = useState(false);
   if (!bluetoothPossible()) return null;
   const go = async () => {
     setBusy(true); setError(''); setStep('');
-    try { await printOnBluetooth(cardHtml, THERMAL_58MM_CSS, setStep); }
+    try { await printOnBluetooth(cardHtml, THERMAL_58MM_CSS, setStep); setForgets(bleForgets()); }
     catch (e: any) { setError(explainBluetoothError(e)); setStep(''); }
     finally { setBusy(false); }
   };
@@ -635,6 +636,11 @@ function BluetoothPrintButton({ cardHtml }: { cardHtml: string }) {
       <BigButton disabled={busy || !cardHtml} onClick={go}>🖨 {busy ? T('छप रहा है...') : T('Bluetooth प्रिंट (MTP-II)')}</BigButton>
       {step && <p className="text-center text-[16px] font-bold" style={{ color: C.green }}>{step}</p>}
       {error && <p className="text-center text-[16px] font-bold" style={{ color: C.red }}>{error}</p>}
+      {forgets && (
+        <p className="text-[14px] rounded-xl p-2" style={{ background: '#fff8e1', color: '#7a5200' }}>
+          {T('हर बार प्रिंटर न चुनना पड़े (एक बार करें): Chrome में पता डालें')} <b>chrome://flags/#enable-web-bluetooth-new-permissions-backend</b> {T('→ Enabled → नीचे Relaunch दबाएँ। फिर एक बार प्रिंट करें, उसके बाद Chrome प्रिंटर याद रखेगा।')}
+        </p>
+      )}
       {error && <button onClick={check} disabled={busy} className="w-full text-[15px] underline" style={{ color: C.grey }}>{T('प्रिंटर जाँच (स्क्रीनशॉट भेजें)')}</button>}
     </div>
   );

@@ -224,7 +224,7 @@ export async function printOnBluetooth(innerHtml: string, css: string, onStep?: 
   if (via === 'serial') {
     try { await sendSerial(data); }
     catch (e) { try { portWriter?.releaseLock(); await port?.close(); } catch { /* */ } port = null; portWriter = null; throw e; }
-    onStep?.(`✓ ${name} पर छप गया`);
+    onStep?.(`✓ ${name} पर छप गया (Classic Bluetooth — अगली बार अपने आप जुड़ेगा)`);
     return;
   }
   for (let i = 0; i < data.length; i += PIECE) {
@@ -233,5 +233,12 @@ export async function printOnBluetooth(innerHtml: string, css: string, onStep?: 
     else await writer.writeValue(part);
     if (i % (PIECE * 20) === 0) await new Promise(r => setTimeout(r, 15)); // let the printer keep up
   }
-  onStep?.(`✓ ${name} पर छप गया`);
+  onStep?.(`✓ ${name} पर छप गया (BLE)`);
+}
+
+/** After a BLE print: true when this Chrome cannot remember the printer (the list will come again after the app
+ *  is reopened). Chrome remembers it once "Web Bluetooth new permissions backend" is switched on in chrome://flags. */
+export function bleForgets(): boolean {
+  const bt = typeof navigator !== 'undefined' ? (navigator as any).bluetooth : null;
+  return !!device && !!bt && typeof bt.getDevices !== 'function';
 }
