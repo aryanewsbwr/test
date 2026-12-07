@@ -7,7 +7,8 @@
 //   पुराना एडवांस     — extra bigger than all receipts since 20-10
 
 export const SINCE = '2026-10-20';
-const UPI_BOOK = [60001, 60600];
+// The UPI receipt series (books allotted to dukan from 60001; 65001 and up are the staff app's numbers)
+const UPI_BOOK = [60001, 64999];
 
 export type DoubleReceipt = { no: string; day: string; amount: number; less: number; by: string; month: string; upi: boolean };
 export type DoubleCustomer = {
