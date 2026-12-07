@@ -1,4 +1,4 @@
-import { printBillsPreprinted, preprintedBillsHtml } from '@/lib/billPreprintedExport';
+import { printBillsPreprinted, preprintedBillsHtml, preprintedPageCount } from '@/lib/billPreprintedExport';
 import React, { useState, useEffect } from 'react';
 import { company } from '@/lib/companyInfo';
 import { createPortal } from 'react-dom';
@@ -48,16 +48,11 @@ export const Bill4in1Preview: React.FC<Bill4in1PreviewProps> = ({
     }
   }, [initialPrintMode]);
 
-  // Chunk bills into groups of 4 (each group = 1 A4 page with 2x2 quadrants: [0=TL, 1=TR, 2=BL, 3=BR])
-  const a4Pages: BillRecord[][] = [];
-  for (let i = 0; i < bills.length; i += 4) {
-    a4Pages.push(bills.slice(i, i + 4));
-  }
-
-  const totalPages = Math.max(1, a4Pages.length);
-  const displayedPages = viewMode === 'single_sheet' 
-    ? [a4Pages[currentPage - 1] || []]
-    : a4Pages;
+  // Pages as they print: 4 boxes a page, a bill with more than 11 lines takes two boxes
+  const totalPages = preprintedPageCount(bills, printMode);
+  const displayedPages = viewMode === 'single_sheet'
+    ? [currentPage - 1]
+    : Array.from({ length: totalPages }, (_, i) => i);
 
   const handlePrint = () => {
     if (preprinted) printBillsPreprinted(bills, title, printMode);
@@ -158,14 +153,14 @@ export const Bill4in1Preview: React.FC<Bill4in1PreviewProps> = ({
         className="flex flex-col items-center gap-8 w-full print:gap-0"
         style={{ transform: `scale(${zoomLevel / 100})`, transformOrigin: 'top center' }}
       >
-        {displayedPages.map((pageBills, pageIdx) => {
-          const actualPageNum = viewMode === 'single_sheet' ? currentPage : pageIdx + 1;
+        {displayedPages.map(pageIdx => {
+          const actualPageNum = pageIdx + 1;
           // The same sheet that prints, so the preview is exactly the paper
           return (
             <iframe
               key={`${actualPageNum}-${printMode}`}
               title={`Sheet ${actualPageNum}`}
-              srcDoc={preprintedBillsHtml(pageBills, title, printMode, { sheet: true, preview: true, firstSerial: (actualPageNum - 1) * 4 + 1 })}
+              srcDoc={preprintedBillsHtml(bills, title, printMode, { sheet: true, preview: true, page: pageIdx })}
               className="bg-white border border-slate-300 shadow-2xl"
               style={{ width: '210mm', height: '297mm' }}
             />

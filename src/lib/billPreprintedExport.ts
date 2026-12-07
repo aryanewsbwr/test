@@ -15,6 +15,8 @@ export interface SheetOptions {
   preview?: boolean;
   // S. No. of the first bill, when only some pages are drawn
   firstSerial?: number;
+  // Draw only this page (0 = first), for the preview
+  page?: number;
 }
 
 // The printed sheet's own lines, labels and notes, measured from the shop's pre-printed paper (mm)
@@ -138,8 +140,17 @@ const PLACES = [
   { ys: 177.5, yr: 182.5, yh: 202.3, yt: 251.7, pitch: 6.23, xs: 136.9, xb: 186.1, l: 113.8, q: 160.4, r: 171.7, a: 184.1, e: 204.9, dy: 4.4, dx: 0.1 }
 ];
 
-function oneBill(b: BillRecord, slot: number, serial: number, mode: BillPrintMode, sheet = false): string {
+// The box has room for 11 paper lines. A bill with more goes on two (or more) boxes, one after the
+// other: the same heading on each, the lines carried on, and the totals only on the last box.
+export const LINES_PER_BOX = 11;
+export const preprintedPageCount = (bills: BillRecord[], mode: BillPrintMode) =>
+  Math.max(1, Math.ceil(bills.reduce((n, b) => n + boxesFor(b, mode), 0) / 4));
+export const boxesFor = (b: BillRecord, mode: BillPrintMode) => Math.max(1, Math.ceil(billLines(b, mode).lines.length / LINES_PER_BOX));
+
+function oneBill(b: BillRecord, slot: number, serial: number, mode: BillPrintMode, sheet = false, part = 0): string {
   const { lines, total, delivery } = billLines(b, mode);
+  const parts = Math.max(1, Math.ceil(lines.length / LINES_PER_BOX));
+  const last = part >= parts - 1;
   const grand = roundToFoxProRule(b.net_payable);
   // The sheet has only four boxes, so this month's payment and the round off are inside Previous
   // Balance, and Total + Delivery + Previous Balance is always the Grand Total
@@ -148,7 +159,7 @@ function oneBill(b: BillRecord, slot: number, serial: number, mode: BillPrintMod
   const hindi = getReliableHindiName(b.customer_hindi || '', b.customer_name);
   const left = slot % 2 === 0 ? 0 : 105;
   const top = slot < 2 ? 0 : 148.5;
-  const shown = lines.slice(0, 11);
+  const shown = lines.slice(part * LINES_PER_BOX, (part + 1) * LINES_PER_BOX);
   // Plain A4 draws all four bills the same way; the shop's sheet has each bill at its own place
   const g = sheet ? PLACES[0] : PLACES[slot];
   const n = sheet ? { head: 0, body: 0, sum: 0 } : NUDGE[slot];
@@ -166,16 +177,18 @@ function oneBill(b: BillRecord, slot: number, serial: number, mode: BillPrintMod
     <div class="v" style="left:${mm(X(g.xb) + 1.5)};top:${Y(n.head + g.ys - 1.7)}">${esc(b.bill_no || '')}</div>
     <div class="v" style="left:${mm(X(g.xb) + 1.5)};top:${Y(n.head + g.yr - 1.3)}">${esc(monthText(b))}</div>
     <div class="name-h" style="left:${mm(X(g.l))};width:${mm(g.e - g.l)};top:${Y(n.head + g.yr + 5.5, 3.15)}">${esc(hindi)}</div>
-    <div class="name-e" style="left:${mm(X(g.l))};width:${mm(g.e - g.l)};top:${Y(n.head + g.yr + 10, 1.85)}">${esc(b.customer_name)}</div>
+    <div class="name-e" style="left:${mm(X(g.l))};width:${mm(g.e - g.l)};top:${Y(n.head + g.yr + 10, 1.85)}">${esc(b.customer_name)}${parts > 1 ? ` (${part + 1}/${parts})` : ''}</div>
     ${shown.map((l, i) => `
     <div class="v paper" style="left:${mm(X(g.l) + 2)};width:${mm(g.q - g.l - 3)};top:${rowY(i)}">${esc(l.name)}</div>
     <div class="v qty" style="left:${mm(X(g.q))};width:${mm(g.r - g.q)};top:${rowY(i)}">${esc(l.qty)}</div>
     <div class="v rate" style="left:${mm(X(g.r))};width:${mm(g.a - g.r)};top:${rowY(i)}">${esc(l.rate)}</div>
     <div class="v amt" style="right:${amtRight};top:${rowY(i)}">${money(l.amount)}</div>`).join('')}
+    ${last ? `
     <div class="v amt" style="right:${amtRight};top:${sumY(0)}">${money(total)}</div>
     <div class="v amt" style="right:${amtRight};top:${sumY(1)}">${delivery ? money(delivery) : ''}</div>
     <div class="v amt" style="right:${amtRight};top:${sumY(2)}">${previous ? money(previous) : ''}</div>
-    <div class="v amt grand" style="right:${amtRight};top:${sumY(3, 2.28)}">${money(grand)}</div>
+    <div class="v amt grand" style="right:${amtRight};top:${sumY(3, 2.28)}">${money(grand)}</div>` : `
+    <div class="v amt" style="right:${amtRight};top:${sumY(0)}">आगे →</div>`}
     <!-- Bottom-left corner, under the notes. The lower two bills sit a little higher than before, so the
          printer's bottom edge does not cut the line off -->
     <div class="dev" style="left:${mm(X(g.l))};top:${Y(g.yt + (sheet ? 34.5 : slot === 2 ? 38.5 : 37.5), 1.38)}">${DEVELOPER}</div>
@@ -191,8 +204,12 @@ function oneBill(b: BillRecord, slot: number, serial: number, mode: BillPrintMod
 export function preprintedBillsHtml(bills: BillRecord[], title: string, mode: BillPrintMode = 'simple', opts: SheetOptions = {}): string {
   const first = opts.firstSerial || 1;
   const pages: string[] = [];
-  for (let i = 0; i < bills.length; i += 4) {
-    pages.push(`<div class="page${opts.sheet ? ' with-sheet' : ''}">${opts.sheet ? '<div class="cut-v"></div><div class="cut-h"></div>' : ''}${bills.slice(i, i + 4).map((b, j) => oneBill(b, j, first + i + j, mode, !!opts.sheet)).join('')}</div>`);
+  // Every box to print: a long bill takes two boxes in a row (same S. No.)
+  const boxes: { b: BillRecord; serial: number; part: number }[] = [];
+  bills.forEach((b, i) => { for (let part = 0; part < boxesFor(b, mode); part++) boxes.push({ b, serial: first + i, part }); });
+  for (let i = 0; i < boxes.length; i += 4) {
+    if (opts.page !== undefined && i / 4 !== opts.page) continue;
+    pages.push(`<div class="page${opts.sheet ? ' with-sheet' : ''}">${opts.sheet ? '<div class="cut-v"></div><div class="cut-h"></div>' : ''}${boxes.slice(i, i + 4).map((x, j) => oneBill(x.b, j, x.serial, mode, !!opts.sheet, x.part)).join('')}</div>`);
   }
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title>
 <style>
