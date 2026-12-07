@@ -79,11 +79,26 @@ async function recentReceipts() {
   receiptCache = { at: Date.now(), rows };
   return rows;
 }
+// The newest 8000 receipts, in 8 reads of 1000 at once (one read gives at most 1000 rows: it used to see only those)
 async function readRecentReceipts() {
-  const { data, error } = await db.from(`receipt${fySuffix()}`).select('customer_id, recp_no, mal_recp_amt, recp_date, remarks')
-    .order('id', { ascending: false }).range(0, 7999);
-  if (error) return [];
-  return (data || []).map((r: any) => {
+  const pages = await Promise.all(Array.from({ length: 8 }, (_, i) =>
+    db.from(`receipt${fySuffix()}`).select('customer_id, recp_no, mal_recp_amt, recp_date, remarks')
+      .order('id', { ascending: false }).range(i * 1000, i * 1000 + 999)));
+  if (pages.some(p => p.error)) return [];
+  return parseReceipts(pages.flatMap(p => p.data || []));
+}
+// The database gives at most 1000 rows per read: the receipts of the given customers, every one of them
+async function receiptsOf(customerIds: number[]) {
+  const out: any[] = [];
+  for (let i = 0; i < customerIds.length; i += 150) {
+    const { data, error } = await db.from(`receipt${fySuffix()}`).select('customer_id, recp_no, mal_recp_amt, recp_date, remarks').in('customer_id', customerIds.slice(i, i + 150)).limit(1000);
+    if (error) throw new Error(error.message);
+    out.push(...(data || []));
+  }
+  return parseReceipts(out);
+}
+function parseReceipts(data: any[]) {
+  return data.map((r: any) => {
     let extra: any = {};
     try { extra = JSON.parse(r.remarks || '{}') || {}; } catch { /* plain text */ }
     // Both date styles: 01/12/2026 (website) and 2026-12-01 (old software's backup, some app receipts)
@@ -253,9 +268,10 @@ export async function GET(req: NextRequest) {
     // after the credit, and its number not on another credit. Anything less clear is left to SQL जाँच.
     const usedNos = new Set((history as any[]).map(h => String(h.receipt_no || '').trim()).filter(Boolean));
     const hasParts = new Set((history as any[]).filter(h => h.parent_key).map(h => h.parent_key));
-    for (const c of credits as any[]) {
-      if (c.status !== 'ok' || !c.customer_id || c.receipt_no || hasParts.has(c.key)) continue;
-      const fits = receipts.filter((r: any) => r.upi && r.receipt_no && !usedNos.has(r.receipt_no) && r.customer_id === Number(c.customer_id)
+    const needLink = (credits as any[]).filter(c => c.status === 'ok' && c.customer_id && !c.receipt_no && !hasParts.has(c.key));
+    const theirReceipts = needLink.length ? await receiptsOf(Array.from(new Set(needLink.map(c => Number(c.customer_id))))) : [];
+    for (const c of needLink) {
+      const fits = theirReceipts.filter((r: any) => r.upi && r.receipt_no && !usedNos.has(r.receipt_no) && r.customer_id === Number(c.customer_id)
         && Math.abs(r.amount - Number(c.amount)) < 0.5
         && (Date.parse(r.day) - Date.parse(c.credit_date)) / 86400000 >= -1 && (Date.parse(r.day) - Date.parse(c.credit_date)) / 86400000 <= 5);
       if (fits.length !== 1) continue;
