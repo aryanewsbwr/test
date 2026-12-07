@@ -21,7 +21,42 @@ const SAVED = 'bt_printer_id';
 let device: any = null;
 let writer: any = null;
 
-export const bluetoothPossible = () => typeof navigator !== 'undefined' && !!(navigator as any).bluetooth;
+export const bluetoothPossible = () => typeof navigator !== 'undefined' && (!!(navigator as any).bluetooth || !!(navigator as any).serial);
+
+// ---- Classic Bluetooth (serial, "SPP"): how the MTP-II and RawBT talk. Chrome on Android opens it through
+// Web Serial; the printer must be paired in the phone's Bluetooth settings. Chrome remembers the printer, so
+// after the first time it connects by itself.
+const SPP = '00001101-0000-1000-8000-00805f9b34fb';
+let port: any = null;
+let portWriter: any = null;
+
+async function connectSerial(): Promise<string> {
+  const serial = (navigator as any).serial;
+  if (!serial) throw new Error('no serial');
+  if (port && portWriter) return 'Printer';
+  const ports: any[] = await serial.getPorts();
+  port = ports.find(p => p.getInfo?.().bluetoothServiceClassId === SPP) || ports[0] || null;
+  if (!port) port = await serial.requestPort({ allowedBluetoothServiceClassIds: [SPP], filters: [{ bluetoothServiceClassId: SPP }] });
+  let last: any = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      if (!port.writable) await port.open({ baudRate: 9600 });
+      portWriter = port.writable.getWriter();
+      return 'Printer';
+    } catch (e) {
+      last = e;
+      try { await port.close(); } catch { /* not open */ }
+      await new Promise(r => setTimeout(r, 700 * attempt));
+    }
+  }
+  port = null;
+  throw last || new Error('serial connection failed');
+}
+
+async function sendSerial(data: Uint8Array) {
+  for (let i = 0; i < data.length; i += 512) await portWriter.write(data.slice(i, i + 512));
+}
+
 
 async function findWriter(server: any) {
   for (const [svc, chr] of PRINTER_SERVICES) {
@@ -129,6 +164,9 @@ export function explainBluetoothError(e: any): string {
   if (/cancel|chosen|User cancelled/i.test(m)) return 'प्रिंटर नहीं चुना';
   if (/Bluetooth adapter not available|adapter is off|Bluetooth is turned off/i.test(m)) return 'फ़ोन का Bluetooth बंद है — चालू करें';
   if (/permission|not allowed|NotAllowed/i.test(m)) return 'Chrome को Bluetooth / Location की अनुमति दें (Settings › Apps › Chrome › Permissions › Nearby devices)';
+  if (/Failed to open serial port|serial connection failed|NetworkError: Failed to open/i.test(m)) {
+    return `प्रिंटर से (Classic Bluetooth) नहीं जुड़ पाए (${m}). जाँचें: 1) फ़ोन की Bluetooth Settings में MTP-II "Paired" हो (PIN अक्सर 0000 या 1234), 2) प्रिंटर चालू हो, 3) RawBT बंद हो, फिर दोबारा दबाएँ`;
+  }
   if (/Connection attempt failed|connection failed|GATT|NetworkError|disconnected/i.test(m)) {
     return `प्रिंटर से जुड़ नहीं पाए (${m}). जाँचें: 1) प्रिंटर चालू हो, 2) RawBT या कोई दूसरा ऐप उससे जुड़ा न हो — बंद करें, 3) फ़ोन की Bluetooth Settings में MTP-II "Connected" दिखे तो Disconnect करें, फिर दोबारा प्रिंट दबाएँ`;
   }
@@ -138,9 +176,10 @@ export function explainBluetoothError(e: any): string {
 /** What the printer reports (its name and Bluetooth services), to find out why printing fails */
 export async function checkPrinter(): Promise<string> {
   const bt = (navigator as any).bluetooth;
-  if (!bt) return 'इस ब्राउज़र में Web Bluetooth नहीं है';
+  const serialLine = `Classic (serial): ${(navigator as any).serial ? 'Chrome में है' : 'Chrome में नहीं (Chrome अपडेट करें)'}${port ? ' · जुड़ा' : ''}`;
+  if (!bt) return `${serialLine} · BLE: इस ब्राउज़र में नहीं`;
   const dev = device || await bt.requestDevice({ acceptAllDevices: true, optionalServices: PRINTER_SERVICES.map(([x]) => x) });
-  const lines = [`नाम: ${dev.name || '(बिना नाम)'}`];
+  const lines = [serialLine, `BLE नाम: ${dev.name || '(बिना नाम)'}`];
   try {
     const server = dev.gatt.connected ? dev.gatt : await dev.gatt.connect();
     await wait(400);
@@ -154,10 +193,23 @@ export async function checkPrinter(): Promise<string> {
   return lines.join(' · ');
 }
 
-/** Prints one bill / receipt (its card HTML and the 58mm CSS) on the Bluetooth printer */
+/** Prints one bill / receipt (its card HTML and the 58mm CSS) on the Bluetooth printer: Classic (serial) first,
+ *  as the MTP-II uses; BLE when Classic is not there or fails */
 export async function printOnBluetooth(innerHtml: string, css: string, onStep?: (text: string) => void) {
   onStep?.('प्रिंटर से जुड़ रहे हैं...');
-  const name = await connectPrinter();
+  let name = '';
+  let via: 'serial' | 'ble' = 'ble';
+  let serialError: any = null;
+  if ((navigator as any).serial) {
+    try { name = await connectSerial(); via = 'serial'; } catch (e: any) {
+      if (/cancel|No port selected|not selected/i.test(String(e?.message || e))) throw new Error('प्रिंटर नहीं चुना');
+      serialError = e;
+    }
+  }
+  if (via === 'ble') {
+    try { name = await connectPrinter(); }
+    catch (e: any) { throw serialError ? new Error(`${serialError?.message || serialError} / ${e?.message || e}`) : e; }
+  }
   onStep?.(`${name}: बिल बन रहा है...`);
   const pic = await htmlToPicture(innerHtml, css);
   // Exactly 384 dots wide
@@ -169,6 +221,12 @@ export async function printOnBluetooth(innerHtml: string, css: string, onStep?: 
   g.drawImage(pic, 0, 0, c.width, c.height);
   const data = rasterBytes(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
   onStep?.(`${name}: छप रहा है...`);
+  if (via === 'serial') {
+    try { await sendSerial(data); }
+    catch (e) { try { portWriter?.releaseLock(); await port?.close(); } catch { /* */ } port = null; portWriter = null; throw e; }
+    onStep?.(`✓ ${name} पर छप गया`);
+    return;
+  }
   for (let i = 0; i < data.length; i += PIECE) {
     const part = data.slice(i, i + PIECE);
     if (writer.properties.writeWithoutResponse && writer.writeValueWithoutResponse) await writer.writeValueWithoutResponse(part);
