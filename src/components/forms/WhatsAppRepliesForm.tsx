@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import WhatsAppPaymentsView from './WhatsAppPaymentsView';
+import WhatsAppPaymentsView, { matchesSearch } from './WhatsAppPaymentsView';
 import { useWindowActive } from '@/components/MdiWindow';
 import WaCustomerLink from './WaCustomerLink';
 import DateInput from '@/components/DateInput';
@@ -40,6 +40,7 @@ export default function WhatsAppRepliesForm({ onClose }: WhatsAppRepliesFormProp
   const [failed, setFailed] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState('');
+  const [search, setSearch] = useState('');
 
   // quiet: refresh in place (after a save), so the list does not jump to the top
   const load = useCallback(async (quiet = false) => {
@@ -120,6 +121,9 @@ export default function WhatsAppRepliesForm({ onClose }: WhatsAppRepliesFormProp
           </label>
           <button onClick={() => load()} className="px-3 py-1 bg-[#ECE9D8] border border-[#808080] font-bold cursor-pointer hover:bg-white">↻ Refresh</button>
           </>}
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="🔎 खोजें: नाम, नंबर, ग्राहक नं. या UTR"
+            className="w-[260px] px-2 py-1 border border-[#808080] outline-none focus:border-[#0A246A]" />
+          {search && <button onClick={() => setSearch('')} className="px-2 py-1 border border-[#808080] bg-white cursor-pointer" title="खोज हटाएँ">✕</button>}
           <div className="ml-auto flex gap-1">
             <button onClick={() => setTab('payments')}
               className={`px-3 py-1 border font-bold cursor-pointer ${tab === 'payments' ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white border-emerald-700 text-emerald-800'}`}>
@@ -140,7 +144,7 @@ export default function WhatsAppRepliesForm({ onClose }: WhatsAppRepliesFormProp
 
         {msg && <div className="mt-2 text-xs font-bold text-red-800 bg-red-50 border border-red-300 px-2 py-1">{msg}</div>}
 
-        {tab === 'payments' ? <div className="flex-1 flex flex-col overflow-hidden pt-2"><WhatsAppPaymentsView /></div> : <>
+        {tab === 'payments' ? <div className="flex-1 flex flex-col overflow-hidden pt-2"><WhatsAppPaymentsView search={search} /></div> : <>
         {/* Grid */}
         <div className="flex-1 border border-[#808080] mt-2 overflow-auto select-text">
           {loading ? (
@@ -164,7 +168,7 @@ export default function WhatsAppRepliesForm({ onClose }: WhatsAppRepliesFormProp
                 {replies.length === 0 && (
                   <tr><td colSpan={9} className="p-6 text-center text-slate-500">कोई जवाब नहीं</td></tr>
                 )}
-                {replies.map(r => (
+                {replies.filter(r => matchesSearch(r, search)).map(r => (
                   <tr key={r.id} className={`border-b align-top ${r.handled ? 'opacity-50' : ''}`}>
                     <td className="p-1 border-r text-center">
                       <input type="checkbox" checked={!!r.handled} onChange={e => change(r.id, { handled: e.target.checked })} />
@@ -210,7 +214,7 @@ export default function WhatsAppRepliesForm({ onClose }: WhatsAppRepliesFormProp
                 {failed.length === 0 && (
                   <tr><td colSpan={4} className="p-6 text-center text-slate-500">सभी बिल पहुंच गए</td></tr>
                 )}
-                {failed.map(f => (
+                {failed.filter(f => matchesSearch(f, search)).map(f => (
                   <tr key={f.wamid} className="border-b align-top">
                     <td className="p-1 border-r font-mono">{String(f.samay || '').slice(11, 16)}</td>
                     <td className="p-1 border-r font-mono">{shown(f.recipient)}</td>

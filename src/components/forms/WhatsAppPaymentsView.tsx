@@ -20,7 +20,18 @@ const shown = (n: string) => String(n || '').replace(/^91(\d{10})$/, '+91 $1');
 const dmy = (iso: string) => (iso ? iso.split('-').reverse().join('/') : '');
 const rupees = (n: number | null) => (n === null || n === undefined ? '-' : `₹${Number(n).toLocaleString('en-IN')}`);
 
-export default function WhatsAppPaymentsView() {
+
+// Search (Himanshu, 7 Dec 2026): a name, a phone number (with or without 91), a customer no., or a UTR / any text
+// in the messages. Every word typed must be found somewhere in the row.
+export function matchesSearch(row: any, query: string): boolean {
+  const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = JSON.stringify(row).toLowerCase();
+  const digits = hay.replace(/\D/g, '');
+  return words.every(w => hay.includes(w) || (/^\d{4,}$/.test(w) && digits.includes(w.replace(/^91(?=\d{10}$)/, ''))));
+}
+
+export default function WhatsAppPaymentsView({ search = '' }: { search?: string }) {
   const [days, setDays] = useState(3);
   const [cards, setCards] = useState<any[]>([]);
   const [show, setShow] = useState<Colour | 'all'>('all');
@@ -72,7 +83,7 @@ export default function WhatsAppPaymentsView() {
   const toggleOpen = (n: string) => setOpen(s => { const x = new Set(s); if (x.has(n)) x.delete(n); else x.add(n); return x; });
 
   const count = (c: Colour) => cards.filter(x => x.colour === c).length;
-  const list = show === 'all' ? cards : cards.filter(c => c.colour === show);
+  const list = (show === 'all' ? cards : cards.filter(c => c.colour === show)).filter(c => matchesSearch(c, search));
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden text-xs">

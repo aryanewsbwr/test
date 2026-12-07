@@ -2272,14 +2272,14 @@ export default function ReportsForm({
                         <span className="font-black">
                           {c.name_hindi ? cleanOrTransliterateHindi(c.name_hindi, c.name) : c.name}
                           {c.name_hindi && <span className="ml-1 text-[10px] font-normal text-slate-600">{c.name}</span>}
-                          <span className="ml-1 text-[10px] font-normal text-slate-500">#{c.customer_id}</span>
                         </span>
                         <span className="font-bold">क्षेत्र:</span>
                         <span>{c.region_name || '-'}</span>
                         <span className="font-bold">पता:</span>
                         <span>{cleanOrTransliterateHindi(c.address || '', '') || '-'}</span>
-                        <span className="font-bold">प्राथमिकता:</span>
-                        <span>{c.priority || '-'}</span>
+                        {/* The customer's account no. (Himanshu, 7 Dec 2026), in place of the priority */}
+                        <span className="font-bold">खाता नं.:</span>
+                        <span className="font-black font-mono">{c.customer_id}</span>
                         <span className="font-bold">फोन:</span>
                         <span className="col-span-3">{c.phone || '-'}</span>
                       </div>
