@@ -67,8 +67,10 @@ const bandRow = (iso: string) => `<tr class="band" style="height:${BAND}mm"><td 
 
 // The bank statement's own order (date, then Txn No letter, then the number, largest first)
 const txnOf = (r: RegisterRow) => { const m = /^([A-Z]*)(\d+)/.exec(String(r.txn_no || '')); return m ? [m[1], Number(m[2])] as const : ['~', 0] as const; };
+// क्र. first (the PNB file's order, given by the server), then the Txn No as before
+const snoCmp = (a: RegisterRow, b: RegisterRow) => ((Number((a as any).sno) || Infinity) - (Number((b as any).sno) || Infinity)) || 0;
 const bankOrder = (a: RegisterRow, b: RegisterRow) =>
-  a.credit_date.localeCompare(b.credit_date) || txnOf(a)[0].localeCompare(txnOf(b)[0]) || txnOf(b)[1] - txnOf(a)[1] || String(a.key).localeCompare(String(b.key));
+  a.credit_date.localeCompare(b.credit_date) || snoCmp(a, b) || txnOf(a)[0].localeCompare(txnOf(b)[0]) || txnOf(b)[1] - txnOf(a)[1] || String(a.key).localeCompare(String(b.key));
 
 /**
  * Only the credits that come AFTER the one with this UTR (as the sheet shows it: the last 6 digits, the
@@ -97,7 +99,7 @@ function byDay(rows: RegisterRow[], newestFirst: boolean, order: SheetOrder = 'o
   const top = rows.filter(r => !r.parent_key || !rows.some(x => x.key === r.parent_key));
   // Within a day, the bank statement's own order: Txn No letter (S, T, U...), then the number, largest first
   const txn = (r: RegisterRow) => { const m = /^([A-Z]*)(\d+)/.exec(String(r.txn_no || '')); return m ? [m[1], Number(m[2])] as const : ['~', 0] as const; };
-  top.sort((a, b) => a.credit_date.localeCompare(b.credit_date) || txn(a)[0].localeCompare(txn(b)[0]) || txn(b)[1] - txn(a)[1] || String(a.key).localeCompare(String(b.key)));
+  top.sort((a, b) => a.credit_date.localeCompare(b.credit_date) || snoCmp(a, b) || txn(a)[0].localeCompare(txn(b)[0]) || txn(b)[1] - txn(a)[1] || String(a.key).localeCompare(String(b.key)));
   // Within a day: bank order, or the biggest amount first, or by name
   const nameOf = (r: RegisterRow) => String((r.status === 'ok' ? r.customer_name : r.suggest_name) || r.phonepe_name || r.payer_name || '').trim();
   if (order === 'amount') top.sort((a, b) => a.credit_date.localeCompare(b.credit_date) || Number(b.amount) - Number(a.amount));

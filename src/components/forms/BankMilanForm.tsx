@@ -284,7 +284,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
       const res = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'upload', credits }) });
       const out = await res.json();
       if (!res.ok) throw new Error(out.error);
-      setMsg({ text: `फाइल में ${out.in_file} जमा — ${out.added} नई जोड़ी गईं (${rupees(out.amount)}), बाकी पहले से थीं।` });
+      setMsg({ text: `फाइल में ${out.in_file} जमा — ${out.added} नई जोड़ी गईं (${rupees(out.amount)}), बाकी पहले से थीं।${out.note ? ` ⚠ ${out.note}` : ' क्र. फाइल के क्रम में।'}`, error: !!out.note });
       load(true);
     } catch (err: any) { setMsg({ text: err.message, error: true }); }
   };

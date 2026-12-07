@@ -8,7 +8,7 @@ import { buildCheck } from '@/lib/bankCheck';
 import { refreshBalances } from '@/lib/refreshBalances';
 import { checkForReceipts, makeReceiptBatch, nextUpiNumbers, receiptSetting, setReceiptSetting, undoBatch } from '@/lib/bankReceipts';
 import { parseGpayText } from '@/lib/gpayStatement';
-import { fySerials } from '@/lib/bankSerial';
+import { fySerials, filePositions } from '@/lib/bankSerial';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -36,6 +36,8 @@ async function refreshAfterReceipts(list: { customer_id: any; month: any }[]): P
 const tenDigits = (text: any) => Array.from(String(text ?? '').matchAll(/(?<!\d)(?:\+?91[\s-]?|0)?([6-9]\d{9})(?!\d)/g), m => m[1]);
 
 // Every row, the pages read 8 at a time (one after another took seconds for 25 pages)
+const HISTORY_COLS = 'key, credit_date, amount, payer_name, narration, payer_vpa, phonepe_name, status, customer_id, receipt_no, parent_key, txn_no';
+
 async function allRows(table: string, columns: string, order: string) {
   const { count, error: countError } = await db.from(table).select(order, { count: 'exact', head: true });
   if (countError) throw new Error(`${table}: ${countError.message}`);
@@ -259,7 +261,8 @@ export async function GET(req: NextRequest) {
     // same-amount receipt; "पक्का" only by his strict rule. Decided credits (ok / out) are not re-matched.
     const [{ byId, byMobile }, links, history, receipts] = await Promise.all([
       customers(), allRows('upi_id_links', 'vpa, customer_id', 'vpa'),
-      allRows('bank_credits', 'key, credit_date, amount, payer_name, narration, payer_vpa, phonepe_name, status, customer_id, receipt_no, parent_key, txn_no', 'key'),
+      // file_pos (the place in the PNB file) once supabase/bank_file_order.sql has been run
+      allRows('bank_credits', HISTORY_COLS + ', file_pos', 'key').catch(() => allRows('bank_credits', HISTORY_COLS, 'key')),
       recentReceipts()
     ]);
     const ctx = { byId, byMobile, confirmedVpa: confirmedVpaMap(links as any[], history as any[]), credits: history as any[], receipts };
@@ -314,6 +317,11 @@ export async function GET(req: NextRequest) {
       };
     });
 
+    // Within a day in क्र. order (the PNB file's order); a split part right after its credit
+    const snoOf = new Map(rows.map((r: any) => [r.key, r.sno]));
+    const ownerSno = (r: any) => Number(r.parent_key ? snoOf.get(r.parent_key) : r.sno) || Infinity;
+    rows.sort((a: any, b: any) => b.credit_date.localeCompare(a.credit_date) || (ownerSno(a) - ownerSno(b) || 0)
+      || String(a.parent_key || a.key).localeCompare(String(b.parent_key || b.key)) || (a.parent_key ? 1 : 0) - (b.parent_key ? 1 : 0) || String(a.key).localeCompare(String(b.key)));
     const { count: pending } = await db.from('bank_credits').select('key', { count: 'exact', head: true }).eq('status', '');
     return NextResponse.json({ rows, pending: pending || 0 });
   } catch (err: any) {
@@ -343,7 +351,15 @@ export async function POST(req: NextRequest) {
         const { error: insErr } = await db.from('bank_credits').upsert(fresh.slice(i, i + 500).map(c => ({ ...c, status: '' })), { onConflict: 'key', ignoreDuplicates: true });
         if (insErr) throw new Error(insErr.message);
       }
-      return NextResponse.json({ ok: true, in_file: credits.length, added: fresh.length, amount: fresh.reduce((s, c) => s + Number(c.amount), 0) });
+      // क्र. follows the file: every credit's place in it is written, the ones already here too (by their own key)
+      const haveKey = new Map((have || []).map((h: any) => [`${h.txn_no}|${Number(h.amount)}`, h.key]));
+      const positions = filePositions(credits).map(x => {
+        const c = credits.find(y => y.key === x.key);
+        return { key: keys.has(x.key) || !c ? x.key : haveKey.get(`${c.txn_no}|${Number(c.amount)}`) || x.key, pos: x.pos };
+      });
+      const { error: posErr } = await db.rpc('set_bank_file_pos', { p: positions });
+      const note = posErr ? 'क्र. फाइल के क्रम में नहीं लगा: पहले supabase/bank_file_order.sql एक बार चलाएँ' : '';
+      return NextResponse.json({ ok: true, in_file: credits.length, added: fresh.length, amount: fresh.reduce((s, c) => s + Number(c.amount), 0), note });
     }
 
     // The sender's full name (PhonePe CSV, Google Pay PDF) for credits already here, matched by UTR
