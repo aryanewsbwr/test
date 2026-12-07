@@ -46,7 +46,9 @@ export function buildStatement(input: StatementInput): { rows: StatementRow[]; t
   paid('छूट (पिछला बकाया)', duesReceipts.reduce((s, r) => s + num(r.less_amt), 0));
 
   FY.forEach((m, i) => {
-    const papers = input.lines.filter(l => code(l.month) === m);
+    // Papers in name order, as on Himanshu's statement (DAINIK BHASKAR, Dainik Navajyoti, RAJASTHAN PATRIKA ...)
+    const papers = input.lines.filter(l => code(l.month) === m)
+      .sort((x, y) => input.paperName(Number(x.publica_id)).localeCompare(input.paperName(Number(y.publica_id)), 'en', { sensitivity: 'base' }) || num(x.rate) - num(y.rate));
     const dely = input.deliveries.filter(d => code(d.month) === m).reduce((s, d) => s + num(d.dely), 0)
       + input.headers.filter(h => code(h.month) === m).reduce((s, h) => s + num(h.del_amt), 0);
     const dis = input.headers.filter(h => code(h.month) === m).reduce((s, h) => s + num(h.dis_amt), 0);
