@@ -1,0 +1,130 @@
+'use client';
+// Built-in Bluetooth printing for 58mm thermal printers (MTP-II and the like) from the staff app, without RawBT
+// or any other app (Rahul, 7 Dec 2026). Chrome on Android talks to the printer by Web Bluetooth (BLE).
+// The bill is drawn as a picture 384 dots wide (58mm paper), so Hindi and ₹ print exactly as on screen, and is
+// sent as an ESC/POS raster image (GS v 0) in small pieces.
+
+import { toCanvas } from 'html-to-image';
+
+// The BLE services cheap 58mm printers use for "print data", with their write characteristic
+const PRINTER_SERVICES: [string, string][] = [
+  ['000018f0-0000-1000-8000-00805f9b34fb', '00002af1-0000-1000-8000-00805f9b34fb'], // MTP-II, PT-210, most "BlueTooth Printer"
+  ['e7810a71-73ae-499d-8c15-faa9aef0c3f2', 'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'],
+  ['49535343-fe7d-4ae5-8fa9-9fafd205e455', '49535343-8841-43f4-a8d4-ecbe34729bb3'],
+  ['0000ff00-0000-1000-8000-00805f9b34fb', '0000ff02-0000-1000-8000-00805f9b34fb'],
+  ['0000ae30-0000-1000-8000-00805f9b34fb', '0000ae01-0000-1000-8000-00805f9b34fb']
+];
+const DOTS = 384;            // 58mm paper: 48mm printable at 8 dots/mm
+const PIECE = 180;           // bytes per Bluetooth write (small, so every printer takes them)
+const SAVED = 'bt_printer_id';
+
+let device: any = null;
+let writer: any = null;
+
+export const bluetoothPossible = () => typeof navigator !== 'undefined' && !!(navigator as any).bluetooth;
+
+async function findWriter(server: any) {
+  for (const [svc, chr] of PRINTER_SERVICES) {
+    try {
+      const service = await server.getPrimaryService(svc);
+      try { return await service.getCharacteristic(chr); } catch { /* another characteristic of this service */ }
+      const all = await service.getCharacteristics();
+      const w = all.find((c: any) => c.properties.write || c.properties.writeWithoutResponse);
+      if (w) return w;
+    } catch { /* this printer does not have that service */ }
+  }
+  throw new Error('इस प्रिंटर में प्रिंट वाली Bluetooth सेवा नहीं मिली (BLE नहीं है) — पुराना तरीका (RawBT) इस्तेमाल करें');
+}
+
+async function open(dev: any) {
+  const server = dev.gatt.connected ? dev.gatt : await dev.gatt.connect();
+  writer = await findWriter(server);
+  device = dev;
+  try { localStorage.setItem(SAVED, dev.id); } catch { /* private mode */ }
+  dev.addEventListener?.('gattserverdisconnected', () => { writer = null; });
+}
+
+/** Connected to the printer: the same one again without asking when Chrome allows, else the list once */
+export async function connectPrinter(): Promise<string> {
+  const bt = (navigator as any).bluetooth;
+  if (!bt) throw new Error('इस फ़ोन / ब्राउज़र में Bluetooth प्रिंट नहीं चलता — Android पर Chrome इस्तेमाल करें');
+  if (device && writer && device.gatt.connected) return device.name || 'Printer';
+  if (device) { try { await open(device); return device.name || 'Printer'; } catch { device = null; } }
+  // The printer picked before, if Chrome remembers it
+  try {
+    const saved = localStorage.getItem(SAVED);
+    if (saved && bt.getDevices) {
+      const known = (await bt.getDevices()).find((d: any) => d.id === saved);
+      if (known) { await open(known); return known.name || 'Printer'; }
+    }
+  } catch { /* ask below */ }
+  const dev = await bt.requestDevice({ acceptAllDevices: true, optionalServices: PRINTER_SERVICES.map(([s]) => s) });
+  await open(dev);
+  return dev.name || 'Printer';
+}
+
+/** The picture as ESC/POS: reset, raster image (GS v 0), feed a little paper */
+export function rasterBytes(gray: Uint8ClampedArray, width: number, height: number): Uint8Array {
+  const bytesPerRow = Math.ceil(width / 8);
+  const out: number[] = [0x1b, 0x40]; // ESC @
+  // In bands of 128 rows, as some printers cannot take one tall image
+  for (let top = 0; top < height; top += 128) {
+    const rows = Math.min(128, height - top);
+    out.push(0x1d, 0x76, 0x30, 0x00, bytesPerRow & 0xff, bytesPerRow >> 8, rows & 0xff, rows >> 8);
+    for (let y = top; y < top + rows; y++) {
+      for (let bx = 0; bx < bytesPerRow; bx++) {
+        let byte = 0;
+        for (let bit = 0; bit < 8; bit++) {
+          const x = bx * 8 + bit;
+          if (x < width && gray[(y * width + x) * 4] < 150) byte |= 0x80 >> bit; // dark pixel = dot
+        }
+        out.push(byte);
+      }
+    }
+  }
+  out.push(0x1b, 0x64, 0x04); // ESC d 4: feed 4 lines to tear
+  return new Uint8Array(out);
+}
+
+/** The bill / slip HTML drawn as a black-and-white picture 384 dots wide */
+async function htmlToPicture(innerHtml: string, css: string): Promise<HTMLCanvasElement> {
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:420px;height:2000px;border:0;';
+  document.body.appendChild(frame);
+  try {
+    const doc = frame.contentDocument!;
+    doc.open();
+    doc.write(`<!doctype html><html><head><meta charset="utf-8"><style>${css} body{background:#fff!important;padding:0!important;display:block!important} .bill-card{margin:0!important;box-shadow:none!important;border:0!important}</style></head><body>${innerHtml}</body></html>`);
+    doc.close();
+    await new Promise(r => setTimeout(r, 150));
+    const card = (doc.querySelector('.bill-card') || doc.body.firstElementChild) as HTMLElement;
+    const w = card.getBoundingClientRect().width || 220;
+    return await toCanvas(card, { pixelRatio: DOTS / w, backgroundColor: '#ffffff', skipFonts: true, cacheBust: false });
+  } finally {
+    frame.remove();
+  }
+}
+
+/** Prints one bill / receipt (its card HTML and the 58mm CSS) on the Bluetooth printer */
+export async function printOnBluetooth(innerHtml: string, css: string, onStep?: (text: string) => void) {
+  onStep?.('प्रिंटर से जुड़ रहे हैं...');
+  const name = await connectPrinter();
+  onStep?.(`${name}: बिल बन रहा है...`);
+  const pic = await htmlToPicture(innerHtml, css);
+  // Exactly 384 dots wide
+  const c = document.createElement('canvas');
+  c.width = DOTS;
+  c.height = Math.round(pic.height * (DOTS / pic.width));
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(pic, 0, 0, c.width, c.height);
+  const data = rasterBytes(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+  onStep?.(`${name}: छप रहा है...`);
+  for (let i = 0; i < data.length; i += PIECE) {
+    const part = data.slice(i, i + PIECE);
+    if (writer.properties.writeWithoutResponse && writer.writeValueWithoutResponse) await writer.writeValueWithoutResponse(part);
+    else await writer.writeValue(part);
+    if (i % (PIECE * 20) === 0) await new Promise(r => setTimeout(r, 15)); // let the printer keep up
+  }
+  onStep?.(`✓ ${name} पर छप गया`);
+}

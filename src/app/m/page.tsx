@@ -7,6 +7,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { renderSingleThermalBillHtml, printBillsThermal58mm, THERMAL_58MM_CSS, renderPaymentReceiptHtml, printPaymentReceipt58mm, type PaymentSlip } from '@/lib/billThermalExport';
 import { startKeepAwake } from '@/lib/keepAwake';
+import { bluetoothPossible, printOnBluetooth } from '@/lib/btPrinter';
 
 type View = 'loading' | 'login' | 'home' | 'search' | 'customer' | 'pay' | 'confirm' | 'done' | 'dues' | 'voice' | 'later'
   | 'stop' | 'start' | 'extra' | 'change-confirm' | 'change-done';
@@ -612,6 +613,30 @@ function BalanceBox({ balance }: { balance: number }) {
   );
 }
 
+// Built-in Bluetooth printing (MTP-II and other 58mm BLE printers): no RawBT or other app needed
+function BluetoothPrintButton({ cardHtml }: { cardHtml: string }) {
+  const [step, setStep] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (!bluetoothPossible()) return null;
+  const go = async () => {
+    setBusy(true); setError(''); setStep('');
+    try { await printOnBluetooth(cardHtml, THERMAL_58MM_CSS, setStep); }
+    catch (e: any) {
+      const m = String(e?.message || e);
+      setError(/cancel|chosen|User cancelled/i.test(m) ? T('प्रिंटर नहीं चुना') : m);
+      setStep('');
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="col-span-2 space-y-1">
+      <BigButton disabled={busy || !cardHtml} onClick={go}>🖨 {busy ? T('छप रहा है...') : T('Bluetooth प्रिंट (MTP-II)')}</BigButton>
+      {step && <p className="text-center text-[16px] font-bold" style={{ color: C.green }}>{step}</p>}
+      {error && <p className="text-center text-[16px] font-bold" style={{ color: C.red }}>{error}</p>}
+    </div>
+  );
+}
+
 // The customer's latest bill as the 58mm thermal slip: shown first (preview), then printed on the thermal printer
 function BillPreview({ c, close }: { c: Customer; close: () => void }) {
   const [bill, setBill] = useState<any>(null);
@@ -633,8 +658,9 @@ function BillPreview({ c, close }: { c: Customer; close: () => void }) {
           {bill && <iframe title="bill" srcDoc={html} className="w-full border-0 bg-white" style={{ height: '1400px' }} />}
         </div>
         <div className="p-3 grid grid-cols-2 gap-3 border-t" style={{ borderColor: C.line }}>
+          <BluetoothPrintButton cardHtml={bill ? renderSingleThermalBillHtml(bill, 'simple', true) : ''} />
           <BigButton outline color={C.navy} onClick={close}>{T('बंद करें')}</BigButton>
-          <BigButton disabled={!bill} onClick={() => printBillsThermal58mm([bill], `Bill ${c.customer_id} ${bill.month} ${bill.year}`, 'simple', true)}>🖨 {T('प्रिंट करें')}</BigButton>
+          <BigButton outline color={C.navy} disabled={!bill} onClick={() => printBillsThermal58mm([bill], `Bill ${c.customer_id} ${bill.month} ${bill.year}`, 'simple', true)}>{T('दूसरे ऐप से प्रिंट')}</BigButton>
         </div>
       </div>
     </div>
@@ -810,8 +836,9 @@ function ReceiptPreview({ slip, close }: { slip: PaymentSlip; close: () => void 
           <iframe title="receipt" srcDoc={html} className="w-full border-0 bg-white" style={{ height: '900px' }} />
         </div>
         <div className="p-3 grid grid-cols-2 gap-3 border-t" style={{ borderColor: C.line }}>
+          <BluetoothPrintButton cardHtml={renderPaymentReceiptHtml(slip)} />
           <BigButton outline color={C.navy} onClick={close}>{T('बंद करें')}</BigButton>
-          <BigButton onClick={() => printPaymentReceipt58mm(slip)}>🖨 {T('प्रिंट करें')}</BigButton>
+          <BigButton outline color={C.navy} onClick={() => printPaymentReceipt58mm(slip)}>{T('दूसरे ऐप से प्रिंट')}</BigButton>
         </div>
       </div>
     </div>
