@@ -86,9 +86,11 @@ async function readRecentReceipts() {
   return (data || []).map((r: any) => {
     let extra: any = {};
     try { extra = JSON.parse(r.remarks || '{}') || {}; } catch { /* plain text */ }
-    const dmy = String(extra.mal_recp_dt || r.recp_date || '');
-    const m = dmy.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
-    return { customer_id: Number(r.customer_id), amount: Number(r.mal_recp_amt) || 0, day: m ? `${m[3]}-${m[2]}-${m[1]}` : '', receipt_no: String(extra.manual_rep_no || extra.mal_rep_no || '') };
+    // Both date styles: 01/12/2026 (website) and 2026-12-01 (old software's backup, some app receipts)
+    const day = receiptDay(extra, r.recp_date);
+    // A UPI / online receipt (Narration "UPI ...", Online, or made by Bank Milan)
+    const upi = /^UPI/i.test(String(extra.narr || '').trim()) || /online/i.test(String(extra.cash_chq || '')) || extra.source === 'bank_milan';
+    return { customer_id: Number(r.customer_id), amount: Number(r.mal_recp_amt) || 0, day, receipt_no: String(extra.manual_rep_no || extra.mal_rep_no || ''), upi };
   }).filter(r => r.day);
 }
 
@@ -244,6 +246,24 @@ export async function GET(req: NextRequest) {
       recentReceipts()
     ]);
     const ctx = { byId, byMobile, confirmedVpa: confirmedVpaMap(links as any[], history as any[]), credits: history as any[], receipts };
+
+    // A confirmed credit whose UPI receipt was made outside Bank Milan (staff app, Receipt screen, VB6) gets that
+    // receipt's number by itself (Rahul, 7 Dec 2026: #5508 ₹145 had receipt 65011 but the box stayed empty) -
+    // only when exactly one receipt fits: same customer, same amount, a UPI receipt, dated 1 day before to 5 days
+    // after the credit, and its number not on another credit. Anything less clear is left to SQL जाँच.
+    const usedNos = new Set((history as any[]).map(h => String(h.receipt_no || '').trim()).filter(Boolean));
+    const hasParts = new Set((history as any[]).filter(h => h.parent_key).map(h => h.parent_key));
+    for (const c of credits as any[]) {
+      if (c.status !== 'ok' || !c.customer_id || c.receipt_no || hasParts.has(c.key)) continue;
+      const fits = receipts.filter((r: any) => r.upi && r.receipt_no && !usedNos.has(r.receipt_no) && r.customer_id === Number(c.customer_id)
+        && Math.abs(r.amount - Number(c.amount)) < 0.5
+        && (Date.parse(r.day) - Date.parse(c.credit_date)) / 86400000 >= -1 && (Date.parse(r.day) - Date.parse(c.credit_date)) / 86400000 <= 5);
+      if (fits.length !== 1) continue;
+      const no = fits[0].receipt_no;
+      const { data: done } = await db.from('bank_credits').update({ receipt_no: no, updated_at: new Date().toISOString(), updated_by: 'auto: UPI receipt' })
+        .eq('key', c.key).eq('status', 'ok').is('receipt_no', null).select('key');
+      if (done?.length) { c.receipt_no = no; usedNos.add(no); }
+    }
     const { data: regionRows } = await db.from('region').select('region_id, name');
     const regionNameOf = new Map((regionRows || []).map((g: any) => [Number(g.region_id), String(g.name || '').trim()]));
     const rows = (credits || []).map((c: any) => {
