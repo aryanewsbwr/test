@@ -58,6 +58,7 @@ import RetailSalePermanentForm from './forms/RetailSalePermanentForm';
 import PeriodForm from './forms/PeriodForm';
 import ReportsForm from './forms/ReportsForm';
 import WhatsAppRepliesForm from './forms/WhatsAppRepliesForm';
+import StatementForm from './forms/StatementForm';
 import BankMilanForm from './forms/BankMilanForm';
 import BackupRestoreModal from './forms/BackupRestoreModal';
 import DiscontinueForm from './forms/DiscontinueForm';
@@ -712,6 +713,11 @@ export default function VB6DesktopLayout({ user, onLogout }: VB6DesktopLayoutPro
                 Sticker Printing
               </button>
 
+              {/* 16a. खाता विवरण (Statement) - Himanshu's Statement Sender */}
+              <button onClick={() => { setActiveWindow('statement'); setActiveMenu(null); }} className="px-3 py-1 hover:bg-[#0A246A] hover:text-white text-left whitespace-nowrap cursor-pointer border-t border-[#808080] mt-1 pt-1.5">
+                खाता विवरण (Statement) भेजें
+              </button>
+
               {/* 17. WhatsApp Replies */}
               <button onClick={() => { setActiveWindow('wareplies'); setActiveMenu(null); }} className="px-3 py-1 hover:bg-[#0A246A] hover:text-white text-left whitespace-nowrap cursor-pointer border-t border-[#808080] mt-1 pt-1.5">
                 WhatsApp Replies (ग्राहकों के जवाब)
@@ -1045,6 +1051,10 @@ export default function VB6DesktopLayout({ user, onLogout }: VB6DesktopLayoutPro
         {/* 10a. WhatsApp Replies */}
         {win('bankmilan', (
           <BankMilanForm onClose={() => setActiveWindow(null)} />
+        ))}
+
+        {win('statement', (
+          <StatementForm onClose={() => setActiveWindow(null)} />
         ))}
 
         {win('wareplies', (
