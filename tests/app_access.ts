@@ -24,9 +24,9 @@ const eq = (name: string, got: any, want: any) => {
 
   // Login cookie
   const desk = await createSessionToken('user_1');
-  eq('desktop login: id read back, no scope', await readSession(desk), { userId: 'user_1', scope: '' });
+  eq('desktop login: id read back, no scope', await readSession(desk).then(s => s && { userId: s.userId, scope: s.scope }), { userId: 'user_1', scope: '' });
   const app = await createSessionToken('user_2', { scope: 'app-abc123def456', seconds: APP_SESSION_SECONDS });
-  eq('app login: id and scope read back', await readSession(app), { userId: 'user_2', scope: 'app-abc123def456' });
+  eq('app login: id and scope read back', await readSession(app).then(s => s && { userId: s.userId, scope: s.scope }), { userId: 'user_2', scope: 'app-abc123def456' });
   eq('app login: still valid', await readSessionToken(app), 'user_2');
   eq('app login lasts about 10 years', Math.round((Number(app.split('.')[1]) * 1000 - Date.now()) / (365 * 86400000)), 10);
   eq('scope is a staff-app scope', isAppScope('app-abc123def456'), true);
