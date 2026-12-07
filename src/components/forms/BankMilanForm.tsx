@@ -404,7 +404,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
   const found = picking && all ? searchCustomers(all, picking.text, 8) : [];
 
   const fileButton = (label: string, onFile: (f: File) => void, title: string, accept = '.csv,text/csv') => (
-    <label title={title} className="px-2 py-1 bg-[#E6F4FE] hover:bg-[#C8E8FA] border border-[#006699] text-blue-900 font-bold cursor-pointer whitespace-nowrap">
+    <label title={title} className="px-1.5 py-0.5 text-[11px] bg-[#E6F4FE] hover:bg-[#C8E8FA] border border-[#006699] text-blue-900 font-bold cursor-pointer whitespace-nowrap rounded">
       {label}
       <input type="file" accept={accept} className="hidden" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
     </label>
@@ -430,10 +430,10 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
             {UPI_RECEIPTS_ON && <option value="norec">पक्के, रसीद बाकी</option>}
             <option value="out">डेटाबेस से बाहर</option>
           </select>
-          {fileButton('⬆ PNB स्टेटमेंट (CSV)', uploadPnb, 'PNB ONE BIZ से डाउनलोड किया CSV स्टेटमेंट')}
-          {fileButton('⬆ PhonePe स्टेटमेंट (CSV)', uploadPhonePe, 'PhonePe Business का CSV — भेजने वाले का पूरा नाम जोड़ता है')}
-          {fileButton('⬆ Google Pay स्टेटमेंट (PDF)', uploadGpay, 'Google Pay ऐप का PDF स्टेटमेंट — भेजने वाले का पूरा नाम जोड़ता है (UPI Transaction ID = बैंक का UTR)', '.pdf,application/pdf')}
-          {fileButton('⬆ Paytm स्टेटमेंट (CSV)', uploadPaytm, 'Paytm for Business की भुगतान रिपोर्ट (CSV) — हर Paytm जमा में ग्राहकों के हिस्से अपने-आप जुड़ते हैं')}
+          {fileButton('⬆ PNB', uploadPnb, 'PNB स्टेटमेंट (CSV) — PNB ONE BIZ से डाउनलोड किया')}
+          {fileButton('⬆ PhonePe', uploadPhonePe, 'PhonePe स्टेटमेंट (CSV) — PhonePe Business का CSV, भेजने वाले का पूरा नाम जोड़ता है')}
+          {fileButton('⬆ GPay PDF', uploadGpay, 'Google Pay स्टेटमेंट (PDF) — Google Pay ऐप का PDF, भेजने वाले का पूरा नाम जोड़ता है (UPI Transaction ID = बैंक का UTR)', '.pdf,application/pdf')}
+          {fileButton('⬆ Paytm', uploadPaytm, 'Paytm स्टेटमेंट (CSV) — Paytm for Business की भुगतान रिपोर्ट, हर Paytm जमा में ग्राहकों के हिस्से अपने-आप जुड़ते हैं')}
           <span className="font-bold text-[#800000] ml-2">तारीख</span>
           <DateInput value={from} onValue={v => setFrom(v)} className="px-1 border border-[#7F9DB9] bg-white" />
           <span>से</span>

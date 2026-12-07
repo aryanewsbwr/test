@@ -8,6 +8,7 @@ import { buildCheck } from '@/lib/bankCheck';
 import { refreshBalances } from '@/lib/refreshBalances';
 import { checkForReceipts, makeReceiptBatch, nextUpiNumbers, receiptSetting, setReceiptSetting, undoBatch } from '@/lib/bankReceipts';
 import { parseGpayText } from '@/lib/gpayStatement';
+import { fySerials } from '@/lib/bankSerial';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -258,7 +259,7 @@ export async function GET(req: NextRequest) {
     // same-amount receipt; "पक्का" only by his strict rule. Decided credits (ok / out) are not re-matched.
     const [{ byId, byMobile }, links, history, receipts] = await Promise.all([
       customers(), allRows('upi_id_links', 'vpa, customer_id', 'vpa'),
-      allRows('bank_credits', 'key, credit_date, amount, payer_name, narration, payer_vpa, phonepe_name, status, customer_id, receipt_no, parent_key', 'key'),
+      allRows('bank_credits', 'key, credit_date, amount, payer_name, narration, payer_vpa, phonepe_name, status, customer_id, receipt_no, parent_key, txn_no', 'key'),
       recentReceipts()
     ]);
     const ctx = { byId, byMobile, confirmedVpa: confirmedVpaMap(links as any[], history as any[]), credits: history as any[], receipts };
@@ -267,6 +268,8 @@ export async function GET(req: NextRequest) {
     // receipt's number by itself (Rahul, 7 Dec 2026: #5508 ₹145 had receipt 65011 but the box stayed empty) -
     // only when exactly one receipt fits: same customer, same amount, a UPI receipt, dated 1 day before to 5 days
     // after the credit, and its number not on another credit. Anything less clear is left to SQL जाँच.
+    // क्र.: each credit's number in its financial year, from every credit (so it does not depend on the dates shown)
+    const serial = fySerials(history as any[]);
     const usedNos = new Set((history as any[]).map(h => String(h.receipt_no || '').trim()).filter(Boolean));
     const hasParts = new Set((history as any[]).filter(h => h.parent_key).map(h => h.parent_key));
     const needLink = (credits as any[]).filter(c => c.status === 'ok' && c.customer_id && !c.receipt_no && !hasParts.has(c.key));
@@ -295,6 +298,7 @@ export async function GET(req: NextRequest) {
       const who = c.status === 'ok' ? Number(c.customer_id) : sug;
       return {
         ...c,
+        sno: serial.get(c.key) ?? null,
         amount: Number(c.amount),
         customer_name: c.status === 'ok' ? nameOf(byId.get(Number(c.customer_id))) : '',
         suggest_id: sug,

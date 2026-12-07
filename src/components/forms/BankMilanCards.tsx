@@ -117,6 +117,7 @@ export default function BankMilanCards(props: {
           <div className="min-w-0">
             <div className="text-[13px]">
               {isPart && <span className="text-slate-500 mr-1">↳</span>}
+              {!isPart && r.sno && <span className="inline-block min-w-[44px] mr-1.5 px-1 rounded bg-slate-100 border border-slate-300 font-mono text-[12px] text-slate-700 text-center" title="इस वित्त वर्ष में क्र. (दिन की शीट इसी से छपती है)">क्र. {r.sno}</span>}
               <b>{display}</b>
               {r.phonepe_name && r.payer_name && <span className="text-slate-500 text-[11px]"> (बैंक: {r.payer_name})</span>}
             </div>
