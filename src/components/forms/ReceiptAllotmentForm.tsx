@@ -440,7 +440,7 @@ export default function ReceiptAllotmentForm({ onClose }: ReceiptAllotmentFormPr
           
           {allotments.length > 0 && (
             <div className="px-2 py-1 text-[11px] font-bold text-[#0A246A] bg-blue-50 border-b border-[#808080]">
-              ✏ किसी बुक की तारीख या नंबर सुधारने के लिए उसकी लाइन पर क्लिक करें (नीचे बदलें, फिर Update)
+              किसी बुक की तारीख या नंबर सुधारने के लिए उसकी लाइन पर क्लिक करें (नीचे बदलें, फिर Update)
             </div>
           )}
           {/* Header Bar */}
@@ -464,7 +464,7 @@ export default function ReceiptAllotmentForm({ onClose }: ReceiptAllotmentFormPr
                     className={`grid grid-cols-12 border-b border-[#4D5B68] text-center py-1.5 text-xs font-bold cursor-pointer transition-colors ${
                       isSelected ? 'bg-[#0A246A] text-yellow-300 ring-1 ring-yellow-400' : 'hover:bg-[#4E5C6B]'
                     }`}
-                    title="Click to edit or mark return date"
+                    title="क्लिक करें: इस बुक की तारीख / नंबर सुधारें"
                   >
                     <span className="col-span-2 border-r border-[#4D5B68]">{a.sno}</span>
                     <span className="col-span-3 border-r border-[#4D5B68] tracking-wider">{a.receipt_from}</span>
@@ -472,9 +472,6 @@ export default function ReceiptAllotmentForm({ onClose }: ReceiptAllotmentFormPr
                     <span className="col-span-2 border-r border-[#4D5B68]">{a.allot_date}</span>
                     <span className="col-span-2 flex items-center justify-center gap-1">
                       <span>{a.rec_date && a.rec_date !== '-' ? a.rec_date : '-'}</span>
-                      {!isSelected && (
-                        <span className="ml-1 px-1 rounded bg-white/15 text-[10px] text-yellow-200" title="इस बुक को सुधारें">✏ सुधारें</span>
-                      )}
                       {isSelected && (
                         <button
                           type="button"
@@ -503,7 +500,7 @@ export default function ReceiptAllotmentForm({ onClose }: ReceiptAllotmentFormPr
           
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-bold text-[#000080]">
-              {isEditing ? `✏ बुक SNO ${editingSno} सुधार रहे हैं:` : 'New Allotment:'}
+              {isEditing ? `बुक SNO ${editingSno} सुधार रहे हैं:` : 'New Allotment:'}
             </span>
 
             {/* Receipt From */}
