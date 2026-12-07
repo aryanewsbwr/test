@@ -22,7 +22,7 @@ const loadSent = (): number[] => { try { return JSON.parse(localStorage.getItem(
 
 function StatementCard({ s, cardRef }: { s: Statement; cardRef: React.Ref<HTMLDivElement> }) {
   return (
-    <div ref={cardRef} className="bg-white text-black p-5 w-[560px] font-sans" style={{ fontFamily: "'Noto Sans', 'Noto Sans Devanagari', Arial, sans-serif" }}>
+    <div ref={cardRef} className="bg-white text-black p-4 w-full max-w-[560px] font-sans" style={{ fontFamily: "'Noto Sans', 'Noto Sans Devanagari', Arial, sans-serif" }}>
       <div className="text-center">
         <div className="text-[24px] font-extrabold text-[#9b1c1c]">आर्यन न्यूज़ एजेंसी</div>
         <div className="text-[12px] text-slate-600">ब्यावर (राजस्थान) · www.aryannewsagency.com</div>
@@ -38,7 +38,7 @@ function StatementCard({ s, cardRef }: { s: Statement; cardRef: React.Ref<HTMLDi
       <table className="w-full mt-3 text-[12.5px] border-collapse">
         <thead>
           <tr className="text-slate-500 border-b border-slate-300">
-            <th className="text-left font-normal py-1">विवरण</th><th className="text-right font-normal w-[80px]">बिल (₹)</th><th className="text-right font-normal w-[80px]">जमा (₹)</th><th className="text-right font-normal w-[80px]">बकाया (₹)</th>
+            <th className="text-left font-normal py-1">विवरण</th><th className="text-right font-normal w-[68px]">बिल (₹)</th><th className="text-right font-normal w-[68px]">जमा (₹)</th><th className="text-right font-normal w-[72px]">बकाया (₹)</th>
           </tr>
         </thead>
         <tbody>
@@ -190,7 +190,7 @@ export default function StatementForm({ onClose }: { onClose: () => void }) {
       </div>
 
       <div className="flex-1 min-h-0 flex">
-        <div className="w-[52%] min-w-0 overflow-auto border-r">
+        <div className="w-[46%] min-w-0 overflow-auto border-r">
           <table className="w-full">
             <thead className="sticky top-0 bg-[#ECE9D8]">
               <tr><th className="p-1 text-left w-14">ID</th><th className="p-1 text-left">नाम</th><th className="p-1 text-left w-16">Region</th><th className="p-1 text-right w-16">बकाया ₹</th><th className="p-1 text-left w-[110px]">Mobile</th><th className="p-1 w-[120px]">भेजें</th></tr>
