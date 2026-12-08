@@ -1009,8 +1009,15 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
       monthSelectRef.current?.focus();
       return;
     }
-    // Already a receipt for this month (desk, Bank Milan or staff app): ask before a second one
-    const sameMonth = customerReceipts.filter(r => normalizeMonthName(r.month || r.Month) === normalizeMonthName(month));
+    // Already a receipt for this month (desk, Bank Milan or staff app): asked first only when it looks like
+    // the same receipt again - the same Mal. Recp no., or no Mal. Recp no. and the same amount. A different
+    // Mal. Recp no. is a new receipt (an advance, a part payment) and saves straight away (Rahul, 8 Dec 2026).
+    const typedNo = String(manualRecpNo || '').trim();
+    const noOf = (r: any) => String(r.manual_rep_no ?? r.mal_rep_no ?? '').trim();
+    const sameMonth = customerReceipts.filter(r => normalizeMonthName(r.month || r.Month) === normalizeMonthName(month))
+      .filter(r => typedNo && typedNo !== '0'
+        ? noOf(r) === typedNo
+        : Math.abs(Number(r.mal_recp_amt ?? r.r_amt ?? 0) - effectiveReceivedForDue) < 0.005);
     if (sameMonth.length) {
       const again = await askDuplicate(normalizeMonthName(month), sameMonth.map(r => {
         const no = r.manual_rep_no && r.manual_rep_no !== '-' ? r.manual_rep_no : r.recp_no;
