@@ -1,7 +1,8 @@
 # Keeps the website's server awake in working hours, so nobody waits for it to start up in the morning
 # (a server that had no calls for a few minutes falls asleep). Every 5 minutes, about 6:30 AM to 11:30 PM IST
 # (01:00-17:59 UTC). GitHub can run a scheduled job a few minutes late; while the website is open, the
-# website itself also keeps the server awake. The calls read no data.
+# website itself also keeps the server awake. The calls read no data. /api/warm?all=1 wakes every screen's
+# own server part (each sleeps on its own).
 name: Keep server awake
 on:
   schedule:
@@ -14,7 +15,7 @@ jobs:
     steps:
       - name: Wake the server parts
         run: |
-          for path in "/api/warm" "/api/bank-milan?warm=1" "/api/billing?warm=1" "/" "/m"; do
+          for path in "/api/warm?all=1" "/" "/m"; do
             code=$(curl -s -o /dev/null -w "%{http_code} %{time_total}s" --max-time 30 "https://anasoftware.vercel.app$path")
             echo "$path -> $code"
           done

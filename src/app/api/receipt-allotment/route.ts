@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isWarmCall, warmReply } from '@/lib/warm';
 import { refuseWithout } from '@/lib/auth';
 import { fySuffix } from '@/lib/financialYear';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
@@ -115,6 +116,7 @@ async function loadAllotments(collectors: { collect_id: number; name: string }[]
  * - collector_name (optional)
  */
 export async function GET(req: NextRequest) {
+  if (isWarmCall(req)) return warmReply(); // keep-awake, no data (lib/warm)
   try {
     const { searchParams } = new URL(req.url);
     const collectorName = searchParams.get('collector_name');

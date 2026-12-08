@@ -1,4 +1,5 @@
 import { compactRows } from '@/lib/compactRows';
+import { isWarmCall, warmReply } from '@/lib/warm';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { cleanOrTransliterateHindi, storedHindiName } from '@/lib/transliteration';
@@ -60,6 +61,7 @@ async function saveOpeningDue(customerId: number, regionId: number, amount: numb
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
+  if (isWarmCall(request)) return warmReply(); // keep-awake, no data (lib/warm)
   try {
     const { searchParams } = new URL(request.url);
     // ?opening_due=<id>: this year's पिछला बकाया (the Dues row), for Customer Master's Due Amt.

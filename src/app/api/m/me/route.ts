@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isWarmCall, warmReply } from '@/lib/warm';
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin';
 import { fySuffix } from '@/lib/financialYear';
 import { mobileCaller, todayIndia, regionNames, appDevicesOf, AppDevice } from '@/lib/mobile';
@@ -8,6 +9,7 @@ export const dynamic = 'force-dynamic';
 
 // Who is using the app, what they may do, their lines, and what they collected today
 export async function GET(req: NextRequest) {
+  if (isWarmCall(req)) return warmReply(); // keep-awake, no data (lib/warm)
   const caller = await mobileCaller(req);
   if (caller instanceof NextResponse) return caller;
   const { user } = caller;

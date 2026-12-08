@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isWarmCall, warmReply } from '@/lib/warm';
 import { isDue } from '@/lib/dueRule';
 import { fetchAllRows, fetchPublications, fetchRegions } from '@/lib/publicationsData';
 import { getEffectiveWeekdayRates, getLegacyDayOfWeek } from '@/lib/rateEngine';
@@ -112,6 +113,7 @@ function emptyData(): CacheData {
 }
 
 export async function GET(request: NextRequest) {
+  if (isWarmCall(request)) return warmReply(); // keep-awake, no data (lib/warm)
   try {
     const { searchParams } = new URL(request.url);
     const reportType = searchParams.get('type') || 'hawker_daily_qty';

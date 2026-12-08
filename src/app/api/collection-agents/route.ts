@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isWarmCall, warmReply } from '@/lib/warm';
 import { refuseWithout } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { fySuffix } from '@/lib/financialYear';
@@ -20,6 +21,7 @@ const toAgent = (row: any) => ({
 // and a receipt book is allotted to them this year. ?open=1: only the Z rule (for allotting a new book).
 // Without either: everyone (the Collection Agent master, where closed ones can still be edited).
 export async function GET(req: NextRequest) {
+  if (isWarmCall(req)) return warmReply(); // keep-awake, no data (lib/warm)
   const { searchParams } = new URL(req.url);
   const { data, error } = await supabaseAdmin.from('collect').select('*').order('Collect_id', { ascending: true });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

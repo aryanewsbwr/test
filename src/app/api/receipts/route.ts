@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isWarmCall, warmReply } from '@/lib/warm';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { fySuffix } from '@/lib/financialYear';
 import { currentUser } from '@/lib/auth';
@@ -99,6 +100,7 @@ export async function POST(request: NextRequest) {
 
 // This year's receipts from the database, for one customer or a page of all of them
 export async function GET(request: NextRequest) {
+  if (isWarmCall(request)) return warmReply(); // keep-awake, no data (lib/warm)
   try {
     const { searchParams } = new URL(request.url);
     const customerIdStr = searchParams.get('customer_id');

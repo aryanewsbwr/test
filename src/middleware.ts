@@ -1,18 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { APP_COOKIE, isAppScope, readSession, SESSION_COOKIE } from '@/lib/session';
 import { logoutBefore } from '@/lib/logoutEverywhere';
+import { WARM_PATHS, isWarmCall } from '@/lib/warm';
 
 // Meta calls the webhook without a login; it checks its own signature.
 // The staff app's login checks a username and PIN before anyone is logged in; its logout always works.
 const OPEN_PATHS = ['/api/auth/login', '/api/auth/logout', '/api/webhooks/whatsapp', '/api/m/login', '/api/m/logout', '/api/warm'];
-// Keep-awake for the server parts that run on their own (longer time limits): only ?warm=1, which answers
-// before any login check and gives back no data
-const WARM_PATHS = ['/api/bank-milan', '/api/billing'];
 
 export async function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname;
   if (OPEN_PATHS.includes(path)) return NextResponse.next();
-  if (WARM_PATHS.includes(path) && req.method === 'GET' && req.nextUrl.searchParams.get('warm') === '1' && req.nextUrl.searchParams.size === 1) return NextResponse.next();
+  // Keep-awake: only ?warm=1 on these server parts, which answer before any login check with no data (lib/warm)
+  if (WARM_PATHS.includes(path) && isWarmCall(req)) return NextResponse.next();
 
   // The staff app's calls need the app login (username + PIN); everything else needs the desktop login.
   // So a phone with the app login reaches only the app, and the desktop login is never used by the app.

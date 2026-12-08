@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isWarmCall, warmReply } from '@/lib/warm';
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin';
 import { refuseApp, mobileCaller, canSeeRegion, latestBill } from '@/lib/mobile';
 import { GET as reportsGET } from '@/app/api/reports/route';
@@ -9,6 +10,7 @@ export const maxDuration = 60;
 // GET ?id=5179 -> the customer's latest saved bill, exactly as the office prints it (58mm thermal),
 // built by the same bill code as Reports. Staff only get customers of their own lines.
 export async function GET(req: NextRequest) {
+  if (isWarmCall(req)) return warmReply(); // keep-awake, no data (lib/warm)
   const caller = await mobileCaller(req);
   if (caller instanceof NextResponse) return caller;
   const refused = refuseApp(caller, 'bills', 'read');

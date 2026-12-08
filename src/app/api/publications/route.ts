@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isWarmCall, warmReply } from '@/lib/warm';
 import { refuseWithout } from '@/lib/auth';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { cleanOrTransliterateHindi } from '@/lib/transliteration';
@@ -11,6 +12,7 @@ export const dynamic = 'force-dynamic';
 const stopEnd = (d: any): string => String(d.oc_date || d.to_date || d.ToDate || '').split('T')[0];
 
 export async function GET(request: NextRequest) {
+  if (isWarmCall(request)) return warmReply(); // keep-awake, no data (lib/warm)
   try {
     const { searchParams } = new URL(request.url);
     const search = (searchParams.get('search') || '').trim().toLowerCase();

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isWarmCall, warmReply } from '@/lib/warm';
 import { refuseWithout } from '@/lib/auth';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { cleanOrTransliterateHindi } from '@/lib/transliteration';
@@ -7,6 +8,7 @@ import { fetchRegions } from '@/lib/publicationsData';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
+  if (isWarmCall(request)) return warmReply(); // keep-awake, no data (lib/warm)
   try {
     // Regions whose name starts with Z are old / closed: left out of every list (?all=1 lists them too)
     const showAll = new URL(request.url).searchParams.get('all') === '1';

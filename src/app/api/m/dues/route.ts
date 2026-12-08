@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isWarmCall, warmReply } from '@/lib/warm';
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin';
 import { isDue, dueTotal } from '@/lib/dueRule';
 import { refuseApp, mobileCaller, canSeeRegion, regionNames, customerCard, phonesOf, balancesFor } from '@/lib/mobile';
@@ -8,6 +9,7 @@ export const dynamic = 'force-dynamic';
 // GET ?region_id=11 -> that line's customers who owe, in the hawker's order, with the line's total.
 // The same rule as the Due List: more than ₹1 owed, the total rounded once.
 export async function GET(req: NextRequest) {
+  if (isWarmCall(req)) return warmReply(); // keep-awake, no data (lib/warm)
   const caller = await mobileCaller(req);
   if (caller instanceof NextResponse) return caller;
   const refused = refuseApp(caller, 'dues', 'read');

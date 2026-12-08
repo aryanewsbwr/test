@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isWarmCall, warmReply } from '@/lib/warm';
 import { refuseWithout } from '@/lib/auth';
 import { buildReport, REPORTS } from '@/lib/tableReports';
 
@@ -10,6 +11,7 @@ const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 // GET ?type=collection_datewise&from=2026-11-01&to=2026-11-17&region=11&hawker=&pub=&publisher=&collector=
 export async function GET(req: NextRequest) {
+  if (isWarmCall(req)) return warmReply(); // keep-awake, no data (lib/warm)
   const refused = await refuseWithout(req, 'can_reports');
   if (refused) return refused;
   const p = req.nextUrl.searchParams;

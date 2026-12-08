@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isWarmCall, warmReply } from '@/lib/warm';
 import { refuseWithout } from '@/lib/auth';
 import { fetchPublications } from '@/lib/publicationsData';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
@@ -8,6 +9,7 @@ import { fyLabel } from '@/lib/financialYear';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
+  if (isWarmCall(request)) return warmReply(); // keep-awake, no data (lib/warm)
   try {
     const { searchParams } = new URL(request.url);
     const customerIdStr = searchParams.get('customer_id') || searchParams.get('customerId');

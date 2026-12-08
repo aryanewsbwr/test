@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isWarmCall, warmReply } from '@/lib/warm';
 import { supabaseAdmin as db } from '@/lib/supabaseAdmin';
 import { refuseWithout } from '@/lib/auth';
 import { fySuffix, fyStartYear } from '@/lib/financialYear';
@@ -23,6 +24,7 @@ async function allRows(table: string, columns: string, customerId: number) {
 }
 
 export async function GET(req: NextRequest) {
+  if (isWarmCall(req)) return warmReply(); // keep-awake, no data (lib/warm)
   const refused = await refuseWithout(req, 'can_reports');
   if (refused) return refused;
   try {
