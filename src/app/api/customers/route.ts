@@ -6,12 +6,65 @@ import { nextId } from '@/lib/publicationsData';
 import { currentUser, refuseWithout } from '@/lib/auth';
 import { isClosedCustomer, wantsClosed } from '@/lib/closedCustomer';
 import { rankCustomers } from '@/lib/customerRank';
+import { fySuffix, fyStartYear } from '@/lib/financialYear';
+import { refreshBalances } from '@/lib/refreshBalances';
+import { balancesFor } from '@/lib/mobile';
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const isDues = (m: any) => String(m ?? '').trim().toLowerCase().startsWith('due');
+
+// पिछला बकाया (Customer Master's Due Amt., 8 Dec 2026): a customer's old balance is this year's "Dues" row
+// in billno, as Balance Forward writes it (the Receipt screen, bills and reports read it from there).
+async function readOpeningDue(customerId: number) {
+  const { data, error } = await supabase.from(`billno${fySuffix()}`).select('bill_id, month, due_amt').eq('customer_id', customerId);
+  if (error) throw new Error(`Could not read the old balance: ${error.message}`);
+  const rows = (data || []).filter((r: any) => isDues(r.month));
+  return { rows, amount: round2(rows.reduce((s: number, r: any) => s + (Number(r.due_amt) || 0), 0)) };
+}
+
+/** Sets the customer's old balance for this year: the Dues row is changed, or added (next Dues bill no.) */
+async function saveOpeningDue(customerId: number, regionId: number, amount: number): Promise<boolean> {
+  const fy = fySuffix();
+  const table = `billno${fy}`;
+  const { rows, amount: now } = await readOpeningDue(customerId);
+  if (Math.abs(now - amount) < 0.005) return false;
+  if (rows.length) {
+    // One Dues row carries the amount; any other Dues row of this customer goes to 0
+    const [first, ...others] = rows;
+    const { error } = await supabase.from(table).update({ due_amt: amount }).eq('bill_id', first.bill_id).eq('customer_id', customerId);
+    if (error) throw new Error(`Old balance not saved: ${error.message}`);
+    for (const o of others) await supabase.from(table).update({ due_amt: 0 }).eq('bill_id', o.bill_id).eq('customer_id', customerId);
+  } else {
+    // The Dues rows are numbered 1, 2, 3 ... (Balance Forward); the next free number after the highest
+    const { data: top, error: topErr } = await supabase.from(table).select('bill_id').ilike('month', 'due%').order('bill_id', { ascending: false }).limit(1);
+    if (topErr) throw new Error(topErr.message);
+    let id = (Number(top?.[0]?.bill_id) || 0) + 1;
+    for (let tries = 0; tries < 50; tries++, id++) {
+      const { data: used } = await supabase.from(table).select('bill_id').eq('bill_id', id).limit(1);
+      if (used?.length) continue;
+      const { error } = await supabase.from(table).insert([{ bill_id: id, customer_id: customerId, region_id: regionId, due_amt: amount, month: 'Dues', year: String(fyStartYear()) }]);
+      if (!error) break;
+      if (!/duplicate|unique/i.test(error.message)) throw new Error(`Old balance not saved: ${error.message}`);
+    }
+  }
+  // Later bills' Balance from the ledger, and the customer's balance (cbal is minus when owed)
+  await refreshBalances(supabase, fy, customerId, ['Dues']);
+  const bal = (await balancesFor([customerId])).get(customerId) || 0;
+  await supabase.from('customer').update({ due_amount: bal, cbal: -bal }).eq('customer_id', customerId);
+  return true;
+}
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
+    // ?opening_due=<id>: this year's पिछला बकाया (the Dues row), for Customer Master's Due Amt.
+    const openingFor = Number(searchParams.get('opening_due')) || 0;
+    if (openingFor) {
+      const o = await readOpeningDue(openingFor);
+      return NextResponse.json({ customer_id: openingFor, opening_due: o.amount, has_row: o.rows.length > 0 });
+    }
     const search = (searchParams.get('search') || '').trim();
     const page = parseInt(searchParams.get('page') || '1', 10);
     const limit = parseInt(searchParams.get('limit') || '50', 10);
@@ -147,7 +200,7 @@ export async function POST(request: NextRequest) {
   if (refused) return refused;
   try {
     const body = await request.json();
-    const { customer_id, name_eng, name_hindi, add1, hindi_add, phone, region_id = 1, security_deposit = 0, dueamount = 0, priority = 1, ...rest } = body;
+    const { customer_id, name_eng, name_hindi, add1, hindi_add, phone, region_id = 1, security_deposit = 0, dueamount = 0, priority = 1, opening_due, ...rest } = body;
 
     if (!name_eng || !name_eng.trim()) {
       return NextResponse.json({ error: 'Customer English Name is required' }, { status: 400 });
@@ -195,8 +248,7 @@ export async function POST(request: NextRequest) {
       phone: phone || '',
       priority: Number(priority || 1),
       region_id: parseInt(region_id, 10) || 1,
-      security_deposit: cleanSecDep,
-      due_amount: Number(dueamount || 0)
+      security_deposit: cleanSecDep
     };
     const { error: sbErr } = isUpdate
       ? await supabase.from('customer').update(supabaseCustomerRecord).eq('customer_id', finalId)
@@ -223,8 +275,18 @@ export async function POST(request: NextRequest) {
       if (historyErr) console.warn('Number change not added to history:', historyErr.message);
     }
 
+    // पिछला बकाया: only when the screen sends it (the customer's balance itself is never typed over here)
+    let openingSaved = false;
+    if (opening_due !== undefined && opening_due !== null && opening_due !== '') {
+      const amount = round2(Number(opening_due));
+      if (!isFinite(amount)) throw new Error('पिछला बकाया सही नहीं है');
+      openingSaved = await saveOpeningDue(finalId, supabaseCustomerRecord.region_id, amount);
+      record.dueamount = amount;
+    }
+
     return NextResponse.json({
       success: true,
+      opening_saved: openingSaved,
       message: `Customer #${finalId} (${name_eng}) ${isUpdate ? 'updated' : 'created'} successfully!`,
       customer: record
     });

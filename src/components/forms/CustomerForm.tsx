@@ -90,6 +90,9 @@ export default function CustomerForm({
   const [regionId, setRegionId] = useState<number>(0);
   const [securityDeposit, setSecurityDeposit] = useState<number>(0);
   const [dueAmount, setDueAmount] = useState<number>(0);
+  // Due Amt. = this year's पिछला बकाया (the Dues row), read from the server for the customer open here;
+  // null while it is being read (the box waits, so nothing typed is overwritten)
+  const [openingDue, setOpeningDue] = useState<number | null>(0);
   const [priority, setPriority] = useState<number>(1);
   const [isCustomerType, setIsCustomerType] = useState<boolean>(true);
   const [isSubAgentType, setIsSubAgentType] = useState<boolean>(false);
@@ -206,7 +209,6 @@ export default function CustomerForm({
     setPhone(phoneFromAddress(customer.phone, customer.hindi_add));
     setRegionId(customer.region_id || regions[0]?.region_id || 1);
     setSecurityDeposit(customer.security_deposit || 0);
-    setDueAmount(customer.dueamount || 0);
     setPriority(customer.priority || 1);
   }, [customer, regions]);
 
@@ -337,6 +339,18 @@ export default function CustomerForm({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, subTab, isFindOpen, isInsertOpen, stopRow, searchQuery, nameEng, nameHindi, add1, hindiAdd, phone, regionId, securityDeposit, dueAmount, priority, selectedCustId, subscriptions]);
 
+  // The old balance of the customer open here, from its Dues row
+  useEffect(() => {
+    if (!selectedCustId) { setOpeningDue(0); return; }
+    let live = true;
+    setOpeningDue(null);
+    fetch(`/api/customers?opening_due=${selectedCustId}`, { cache: 'no-store' })
+      .then(r => r.json())
+      .then(d => { if (!live) return; const v = Number(d.opening_due) || 0; setOpeningDue(v); setDueAmount(v); })
+      .catch(() => { if (live) { setOpeningDue(0); setStatus('पिछला बकाया नहीं पढ़ा गया — फिर से खोलें'); } });
+    return () => { live = false; };
+  }, [selectedCustId]);
+
   if (!isOpen) return null;
 
   const handleSelectFoundCustomer = (cust: Customer) => {
@@ -348,7 +362,7 @@ export default function CustomerForm({
     setPhone(phoneFromAddress(cust.phone, cust.hindi_add));
     setRegionId(cust.region_id || 1);
     setSecurityDeposit(cust.security_deposit || 0);
-    setDueAmount(cust.dueamount || 0);
+    if (cust.customer_id === selectedCustId && openingDue !== null) setDueAmount(openingDue); // else read below by customer id
     setPriority(cust.priority || 1);
     if (onSelectCustomer) onSelectCustomer(cust);
     setIsFindOpen(false);
@@ -718,7 +732,15 @@ export default function CustomerForm({
       hindiName = nameEng.trim() ? await transliterateToHindiAsync(nameEng) : '';
       setNameHindi(hindiName);
     }
-    const updatedCust: Partial<Customer> = {
+    // पिछला बकाया changed: asked first, as it changes what the customer owes
+    const dueTyped = Math.round((Number(dueAmount) || 0) * 100) / 100;
+    if (openingDue === null) { setStatus('पिछला बकाया पढ़ा जा रहा है, एक पल रुकें…'); return; }
+    const dueChanged = Math.abs(dueTyped - openingDue) >= 0.005;
+    if (dueChanged && !window.confirm(`पिछला बकाया ${openingDue.toFixed(2)} → ${dueTyped.toFixed(2)} सेव करें?
+
+यह इस साल का पुराना बकाया है: रसीद, बिल और रिपोर्ट में दिखेगा।`)) return;
+    const updatedCust: Partial<Customer> & { opening_due?: number } = {
+      ...(dueChanged ? { opening_due: dueTyped } : {}),
       customer_id: selectedCustId,
       name_eng: nameEng,
       name_hindi: hindiName,
@@ -743,6 +765,7 @@ export default function CustomerForm({
       if (data.error) throw new Error(data.error);
 
       const savedCust = data.customer || updatedCust;
+      if (dueChanged) setOpeningDue(dueTyped);
       if (savedCust.customer_id) {
         setSelectedCustId(savedCust.customer_id);
       }
@@ -933,10 +956,13 @@ export default function CustomerForm({
               </div>
 
               <div className="flex items-center gap-1">
-                <label className="font-bold text-slate-800 text-[11px]">Due Amt.</label>
+                <label className="font-bold text-slate-800 text-[11px]" title="पिछला बकाया: इस साल का पुराना बकाया (Dues)">Due Amt.</label>
                 <input
                   type="number"
-                  value={dueAmount}
+                  title="पिछला बकाया: इस साल का पुराना बकाया (Dues) — रसीद, बिल और रिपोर्ट में दिखता है"
+                  disabled={openingDue === null}
+                  placeholder={openingDue === null ? '…' : ''}
+                  value={openingDue === null ? '' : dueAmount}
                   onChange={(e) => setDueAmount(Number(e.target.value))}
                   className="w-20 px-1.5 py-0.5 border border-[#808080] bg-white font-mono text-center font-bold text-red-700"
                 />
