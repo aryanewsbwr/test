@@ -45,12 +45,13 @@ export function dueListHtml(rows: any[], opts: DueListOptions, today = new Date(
     groups[groups.length - 1].rows.push(c);
   }
   if (!groups.length) groups.push({ name: opts.regionName, rows: [] });
-  // The region name, its customers and total once, at the top of the region's first page. The date (top
+  // The region name once at the top of the region's first page, the total once after its last customer. The date (top
   // left) and page number (top right) are in the page margin of every page.
   const block = (g: { name: string; rows: any[] }) => `
   <div class="region-block">
-  <div class="head"><span class="region">${esc(g.name)}</span><span class="sum">${g.rows.length} ग्राहक — कुल बकाया ${dueTotal(g.rows.map(c => c.final_balance))}</span></div>
+  <div class="head"><span class="region">${esc(g.name)}</span></div>
   <div class="cols">${g.rows.map(line).join('') || '<div class="row"><span class="who">कोई बकाया नहीं</span></div>'}</div>
+  <div class="sum">कुल बकाया ${dueTotal(g.rows.map(c => c.final_balance))} <span>(${g.rows.length} ग्राहक)</span></div>
   </div>`;
   const grand = groups.length > 1
     ? `<div class="grand">सभी क्षेत्र: ${groups.length} क्षेत्र, ${due.length} ग्राहक, कुल बकाया ${dueTotal(due.map(c => c.final_balance))}</div>`
@@ -65,9 +66,12 @@ export function dueListHtml(rows: any[], opts: DueListOptions, today = new Date(
     @top-left { content: "${date}"; font-family: Arial, sans-serif; font-size: 12px; font-weight: 700; vertical-align: bottom; }
     @top-right { content: "पेज " counter(page) " / " counter(pages); font-family: 'Mangal', 'Nirmala UI', Arial, sans-serif; font-size: 12px; font-weight: 700; vertical-align: bottom; } }
   body { font-family: 'Mangal', 'Nirmala UI', 'Noto Sans Devanagari', Arial, sans-serif; color: #000; margin: 0; }
-  .head { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid #000; padding: 0 2px 2px; }
-  .head .region { font-size: 26px; font-weight: 900; line-height: 1; }
-  .head .sum { font-size: 14px; font-weight: 800; }
+  /* The region name once, big and in the middle, at the top of the region's first page only */
+  .head { text-align: center; border-bottom: 2px solid #000; padding-bottom: 2px; }
+  .head .region { font-size: 36px; font-weight: 900; line-height: 1; }
+  /* The total once, after the last customer */
+  .sum { border-top: 2px solid #000; margin-top: 2px; padding: 3px 4px; font-size: 15px; font-weight: 800; break-inside: avoid; }
+  .sum span { font-size: 13px; }
   /* Two columns: down the left, then down the right, then the next page */
   .cols { column-count: 2; column-gap: 0; column-rule: 1.5px solid #000; margin-top: 2px; }
   .row { display: flex; align-items: center; break-inside: avoid; border-bottom: 1px solid #999; padding: 1.5px 4px; font-size: 13.5px; line-height: 1.3; white-space: nowrap; overflow: hidden; }
