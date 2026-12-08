@@ -1092,7 +1092,14 @@ export function renderThermalReminderHtml(r: ReminderSlip): string {
   const restLine = Math.abs(rest) < 0.005 ? '' : rest > 0
     ? `<div class="summary-row"><span class="summary-label">${papers.length ? 'पिछला बकाया' : 'बकाया'}</span><span class="summary-value">₹ ${formatMoney(rest)}</span></div>`
     : `<div class="summary-row"><span class="summary-label">जमा राशि (Paid)</span><span class="summary-value">- ₹ ${formatMoney(-rest)}</span></div>`;
-  const qr = r.balance > 0 ? generateDynamicUpiQrSvg(r.balance, r.customerId, r.lastBillMonth || '', 120, 0) : '';
+  // The total is rounded the shop's way (.25 and up goes to the next rupee, as on the bills), only on the
+  // slip; a Round Off line keeps the lines adding up to it
+  const due = roundToFoxProRule(r.balance);
+  const roundOff = billRoundOff(due, r.balance);
+  const roundLine = roundOff && due > 0
+    ? `<div class="summary-row"><span class="summary-label">Round Off</span><span class="summary-value">${formatRoundOff(roundOff)}</span></div>`
+    : '';
+  const qr = due > 0 ? generateDynamicUpiQrSvg(due, r.customerId, r.lastBillMonth || '', 120, 0) : '';
 
   return `
     <div class="bill-card">
@@ -1129,15 +1136,15 @@ export function renderThermalReminderHtml(r: ReminderSlip): string {
       </div>
       <div class="dashed-divider" style="margin-top: 3px; margin-bottom: 5px;"></div>
       <div class="items-container">${lines}</div>
-      ${restLine ? `<div class="dashed-divider"></div><div class="summary-section">${restLine}</div>` : ''}
+      ${restLine || roundLine ? `<div class="dashed-divider"></div><div class="summary-section">${restLine}${roundLine}</div>` : ''}
       <div class="total-banner-box">
-        <div class="total-label-left">${r.balance < 0 ? 'ADVANCE / अग्रिम जमा' : 'कुल बकाया / DUE'}</div>
-        <div class="total-amount-right">₹ ${formatMoney(Math.abs(r.balance))}</div>
+        <div class="total-label-left">${due < 0 ? 'ADVANCE / अग्रिम जमा' : 'कुल बकाया / DUE'}</div>
+        <div class="total-amount-right">₹ ${formatMoney(Math.abs(due))}</div>
       </div>
       ${qr ? `
       <div class="qr-payment-section">
         <div class="qr-code-wrapper">${qr}</div>
-        <div class="qr-title-en">Scan &amp; Pay ₹${Math.round(r.balance)} via any UPI app</div>
+        <div class="qr-title-en">Scan &amp; Pay ₹${due} via any UPI app</div>
         <div class="qr-subtitle-hi">किसी भी UPI ऐप से स्कैन कर भुगतान करें</div>
       </div>` : ''}
       <div class="dashed-divider"></div>
