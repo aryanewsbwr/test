@@ -35,17 +35,20 @@ async function saveOpeningDue(customerId: number, regionId: number, amount: numb
     if (error) throw new Error(`Old balance not saved: ${error.message}`);
     for (const o of others) await supabase.from(table).update({ due_amt: 0 }).eq('bill_id', o.bill_id).eq('customer_id', customerId);
   } else {
-    // The Dues rows are numbered 1, 2, 3 ... (Balance Forward); the next free number after the highest
-    const { data: top, error: topErr } = await supabase.from(table).select('bill_id').ilike('month', 'due%').order('bill_id', { ascending: false }).limit(1);
-    if (topErr) throw new Error(topErr.message);
-    let id = (Number(top?.[0]?.bill_id) || 0) + 1;
-    for (let tries = 0; tries < 50; tries++, id++) {
-      const { data: used } = await supabase.from(table).select('bill_id').eq('bill_id', id).limit(1);
-      if (used?.length) continue;
+    // The next bill no. of this year's table (Balance Forward numbered the Dues rows 1, 2, 3 ... and the
+    // monthly bills carry on after them, so the next free number is after the highest of all)
+    let saved = false;
+    for (let tries = 0; tries < 5 && !saved; tries++) {
+      const { data: top, error: topErr } = await supabase.from(table).select('bill_id').order('bill_id', { ascending: false }).limit(1);
+      if (topErr) throw new Error(topErr.message);
+      const id = (Number(top?.[0]?.bill_id) || 0) + 1;
       const { error } = await supabase.from(table).insert([{ bill_id: id, customer_id: customerId, region_id: regionId, due_amt: amount, month: 'Dues', year: String(fyStartYear()) }]);
-      if (!error) break;
-      if (!/duplicate|unique/i.test(error.message)) throw new Error(`Old balance not saved: ${error.message}`);
+      if (!error) saved = true;
+      else if (!/duplicate|unique/i.test(error.message)) throw new Error(`Old balance not saved: ${error.message}`);
     }
+    if (!saved) throw new Error('पिछला बकाया सेव नहीं हुआ (बिल नंबर नहीं मिला), फिर से Save करें');
+    const check = await readOpeningDue(customerId);
+    if (Math.abs(check.amount - amount) >= 0.005) throw new Error('पिछला बकाया सेव नहीं हुआ, फिर से Save करें');
   }
   // Later bills' Balance from the ledger, and the customer's balance (cbal is minus when owed)
   await refreshBalances(supabase, fy, customerId, ['Dues']);
