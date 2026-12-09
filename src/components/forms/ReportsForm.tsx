@@ -658,7 +658,7 @@ export default function ReportsForm({
     const reasons = new Map<string, number>();
     try {
       for (let i = 0; i < list.length; i += REMINDERS_AT_ONCE) {
-        setRemindStatus(`भेज रहे हैं... ${i} / ${list.length}`);
+        setRemindStatus(`भेज रहे हैं... ${i} / ${list.length}  —  ✓ भेजे: ${sent} · छोड़े: ${skipped} · ✗ नहीं गए: ${failed}`);
         const res = await fetch('/api/whatsapp/reminder', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -672,7 +672,8 @@ export default function ReportsForm({
         }
       }
       const why = Array.from(reasons.entries()).map(([r, n]) => `${r}: ${n}`).join(' · ');
-      setRemindStatus(`रिमाइंडर भेजे: ${sent} · छोड़े: ${skipped} · नहीं गए: ${failed}${why ? `\n${why}` : ''}`);
+      setRemindStatus(`पूरा हुआ — ${list.length} में से: ✓ भेजे ${sent} · छोड़े ${skipped} (पहले भेजा / मोबाइल नहीं / कम बकाया) · ✗ नहीं गए ${failed}${why ? `
+कारण: ${why}` : ''}`);
       setRemindPicked(new Set());
     } catch (err: any) {
       setRemindStatus(`रिमाइंडर रुक गया (${sent} भेजे जा चुके): ${err.message || err}`);
@@ -2003,11 +2004,36 @@ export default function ReportsForm({
                   >
                     चुने हुओं को भेजें ({picked.length})
                   </button>
-                  <span className="text-slate-700">
-                    इस महीने भेजा: <b className="text-[#128C7E]">{dueRows.filter((c: any) => hasMobile(c) && remindedThisMonth(remindLast[String(c.customer_id)])).length}</b>
-                    {' '}· बाकी: <b className="text-orange-700">{dueRows.filter((c: any) => hasMobile(c) && !remindedThisMonth(remindLast[String(c.customer_id)])).length}</b>
-                  </span>
-                  {remindStatus && <span className="whitespace-pre-line text-slate-800">{remindStatus}</span>}
+                  {(() => {
+                    // Every due customer in exactly one group, so the groups add up to the total (Rahul, 9 Dec 2026)
+                    const slipBal = new Map(reminderSlips.map(r => [Number(r.customerId), Number(r.balance)]));
+                    let sentN = 0, leftN = 0, noMob = 0, small = 0;
+                    for (const c of dueRows) {
+                      if (!hasMobile(c)) { noMob++; continue; }
+                      if (remindedThisMonth(remindLast[String(c.customer_id)])) { sentN++; continue; }
+                      const bal = slipBal.get(Number(c.customer_id)) ?? Number(c.final_balance);
+                      if (bal <= minDue) small++; else leftN++;
+                    }
+                    const box = (label: string, n: number, color: string, title: string) => (
+                      <span title={title} className="px-2 py-0.5 border bg-white" style={{ borderColor: color }}>
+                        {label} <b style={{ color }} className="text-sm">{n}</b>
+                      </span>
+                    );
+                    return (
+                      <div className="w-full flex flex-wrap items-center gap-1.5">
+                        {box('कुल बकाया ग्राहक', dueRows.length, '#0A246A', 'इस लिस्ट के सभी बकाया वाले ग्राहक')}
+                        <span>=</span>
+                        {box('✓ इस महीने भेजा', sentN, '#128C7E', 'इस महीने रिमाइंडर जा चुका')}
+                        <span>+</span>
+                        {box('⏳ बाकी (भेजना है)', leftN, '#c2410c', 'मोबाइल है, अभी नहीं भेजा — "सभी बकाया वालों को भेजें" से जाएगा')}
+                        <span>+</span>
+                        {box('📵 मोबाइल नहीं', noMob, '#64748b', 'ग्राहक के Phone में 10 अंक का मोबाइल नंबर नहीं — Customer Master में डालें')}
+                        <span>+</span>
+                        {box(`₹${minDue} या कम`, small, '#64748b', `बकाया ₹${minDue} या कम: रिमाइंडर नहीं भेजा जाता`)}
+                      </div>
+                    );
+                  })()}
+                  {remindStatus && <span className="w-full whitespace-pre-line font-bold text-slate-800">{remindStatus}</span>}
                   <div className="w-full flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 border-t border-[#B2E5C4] text-slate-800">
                     {remindOpts?.latest_month && (
                       <label className="flex items-center gap-1 cursor-pointer">
