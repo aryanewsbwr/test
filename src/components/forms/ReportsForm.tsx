@@ -668,7 +668,14 @@ export default function ReportsForm({
         if (!res.ok) throw new Error(json.error || 'Reminder not sent.');
         sent += json.sent; skipped += json.skipped; failed += json.failed;
         for (const r of json.results || []) {
-          if (r.status !== 'sent' && r.reason) reasons.set(String(r.reason), (reasons.get(String(r.reason)) || 0) + 1);
+          if (r.status !== 'sent' && r.reason) {
+            // The server's reasons, in Hindi
+            const why = String(r.reason)
+              .replace(/^Customer not found$/, 'ग्राहक नहीं मिला').replace(/^Nothing due$/, 'बकाया नहीं')
+              .replace(/^Due Rs (\d+) or less$/, 'बकाया ₹$1 या कम').replace(/^No mobile number$/, 'मोबाइल नहीं')
+              .replace(/^Reminded in the last (\d+) days$/, 'पिछले $1 दिन में भेजा जा चुका');
+            reasons.set(why, (reasons.get(why) || 0) + 1);
+          }
         }
       }
       const why = Array.from(reasons.entries()).map(([r, n]) => `${r}: ${n}`).join(' · ');
