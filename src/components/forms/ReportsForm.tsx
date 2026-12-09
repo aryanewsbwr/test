@@ -685,17 +685,35 @@ export default function ReportsForm({
     }
   };
 
-  // The due list prints as its own clean list (priority, customer, address, amount), not the screen
+  // The due list prints as its own clean list; asked first: Detail (the old list with the address) or Short
+  // ("Amt | name - mobile", two columns)
+  const [askDueLayout, setAskDueLayout] = useState(false);
   const printDueListNow = () => {
     if (dueView === '58mm') { printReminderSlips(slipsToSend); return; }
+    setAskDueLayout(true);
+  };
+  const printDueListAs = (layout: 'detail' | 'short') => {
+    setAskDueLayout(false);
     const regionName = selectedRegion === 'all_list' ? 'सभी क्षेत्र'
       : regions.find(r => String(r.region_id || r.id) === String(selectedRegion))?.region_name || `#${selectedRegion}`;
     printDueList(reportData?.rows || [], {
       regionName,
       regionId: selectedRegion === 'all_list' ? '' : selectedRegion,
-      showRegion: selectedRegion === 'all_list'
+      showRegion: selectedRegion === 'all_list',
+      layout
     });
   };
+  useEffect(() => {
+    if (!askDueLayout) return;
+    const onKey = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if (k === 'escape') { e.preventDefault(); setAskDueLayout(false); }
+      else if (k === 'd') { e.preventDefault(); printDueListAs('detail'); }
+      else if (k === 's') { e.preventDefault(); printDueListAs('short'); }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  });
   const isDueCustomerList = activeReport === 'due_region_summary' && reportData?.view === 'customers';
   const dueRowsSorted: any[] = isDueCustomerList
     ? reportData.rows.filter((c: any) => isDue(c.final_balance)).sort(selectedRegion === 'all_list' ? byRegionThenPriority : byPriority)
@@ -1332,6 +1350,23 @@ export default function ReportsForm({
   // =========================================================================
   return (
     <div className="d2-window max-w-[1040px] w-full max-h-[88vh] h-[88vh] bg-[#ECE9D8] border-2 border-t-white border-l-white border-r-[#404040] border-b-[#404040] shadow-2xl flex flex-col font-tahoma select-none overflow-hidden text-xs">
+      {askDueLayout && (
+        <div className="fixed inset-0 z-[200] bg-black/30 flex items-center justify-center" onClick={() => setAskDueLayout(false)}>
+          <div className="bg-[#ECE9D8] border-2 border-t-white border-l-white border-r-[#404040] border-b-[#404040] shadow-2xl w-[340px]" onClick={e => e.stopPropagation()}>
+            <div className="bg-linear-to-r from-[#0A246A] to-[#A6CAF0] text-white px-2 py-0.5 font-bold text-xs">बकाया सूची प्रिंट</div>
+            <div className="p-3 space-y-2 text-xs">
+              <div className="font-bold">कौन सी सूची छापें?</div>
+              <button autoFocus onClick={() => printDueListAs('detail')} className="w-full text-left px-2 py-1.5 bg-white border border-[#808080] hover:bg-blue-50 cursor-pointer">
+                <b>D — Detail (पूरी)</b><br /><span className="text-slate-600">राशि, ग्राहक, पता — एक कॉलम (पुरानी)</span>
+              </button>
+              <button onClick={() => printDueListAs('short')} className="w-full text-left px-2 py-1.5 bg-white border border-[#808080] hover:bg-blue-50 cursor-pointer">
+                <b>S — Short (छोटी)</b><br /><span className="text-slate-600">राशि | नाम - मोबाइल — दो कॉलम (नई)</span>
+              </button>
+              <div className="text-right"><button onClick={() => setAskDueLayout(false)} className="px-3 py-0.5 border border-[#808080] bg-[#ECE9D8] cursor-pointer">Cancel (Esc)</button></div>
+            </div>
+          </div>
+        </div>
+      )}
       
       {/* 1. Crystal Reports Classic Title Bar */}
       <div className="d2-title bg-gradient-to-r from-[#0A246A] via-[#3A6EA5] to-[#A6CAF0] text-white px-2 py-1 flex items-center justify-between font-bold shrink-0">
