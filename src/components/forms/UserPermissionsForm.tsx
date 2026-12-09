@@ -338,6 +338,15 @@ export default function UserPermissionsForm({ onClose }: Props) {
             <option value="">— कोई नहीं (रसीद नं. खुद लिखें) —</option>
             {agents.map(a => <option key={a.collect_id} value={a.collect_id}>{a.name}</option>)}
           </select>
+          {/* Every line ticked at once, or none */}
+          {!(role === 'admin' && kind === 'desktop') && (
+            <div className="ml-auto flex gap-1">
+              <button type="button" onClick={() => setLines(regions.map(r => r.region_id))}
+                className="px-2 py-0.5 bg-white border border-[#0A246A] text-[#0A246A] font-bold cursor-pointer hover:bg-blue-50">☑ सभी लाइन चुनें ({regions.length})</button>
+              <button type="button" onClick={() => setLines([])} disabled={!lines.length}
+                className="px-2 py-0.5 bg-white border border-slate-400 text-slate-700 cursor-pointer hover:bg-slate-50 disabled:opacity-40">☐ सब हटाएँ</button>
+            </div>
+          )}
         </div>
         <div className="grid grid-cols-4 gap-x-2 gap-y-0.5 max-h-[110px] overflow-y-auto border border-slate-200 p-1.5">
           {regions.map(r => (
