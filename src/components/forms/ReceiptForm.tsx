@@ -984,6 +984,9 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
   const numLessAmt = Number(lessAmt) || 0;
   const numBillAmt = Number(billAmt) || 0;
   const effectiveReceivedForDue = numManualRcpAmt > 0 ? numManualRcpAmt : numRevAmt;
+  // On screen only: what is left from the bills' rounding (a 125.50 bill paid as 126 leaves -0.50; 0.20 owed
+  // rounds to 0 on the bill) shows as 0. The saved amounts stay exact (Rahul, 9 Dec 2026).
+  const shownDue = (v: number) => (v > -1 && v < 0.25 ? 0 : v);
   const calculatedRemainingBal = Math.round((totalCustomerDue - effectiveReceivedForDue - numLessAmt) * 100) / 100;
 
   // 6. Save / Apply Receipt & Advance to Next Entry Instantly
@@ -1947,7 +1950,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
             {/* Right Grid Footer: Total Received & Total Due (Matching Video: 905, 1055) */}
             <div className="bg-[#F4F4F4] border-t border-slate-300 px-4 py-0.5 flex justify-between items-center font-mono font-bold text-red-600 text-xs">
               <span>Total Received: {totalReceiptsReceivedSum}</span>
-              <span>Total Due: {totalCustomerDue}</span>
+              <span>Total Due: {shownDue(totalCustomerDue)}</span>
             </div>
           </div>
 
@@ -2217,7 +2220,7 @@ export default function ReceiptForm({ onClose, initialCustomerId }: ReceiptFormP
                 <label className="font-bold text-[#000080] text-xs w-14 shrink-0 text-right">Total Dues</label>
                 <input 
                   type="text" 
-                  value={`${Math.round((totalCustomerDue - (Number(manualRcpAmt) || 0) - (Number(lessAmt) || 0)) * 100) / 100}`}
+                  value={`${shownDue(Math.round((totalCustomerDue - (Number(manualRcpAmt) || 0) - (Number(lessAmt) || 0)) * 100) / 100)}`}
                   readOnly
                   className="w-24 px-1.5 py-0.5 bg-[#FFCCCC] border border-[#808080] font-mono font-black text-center text-red-900 text-xs shadow-xs"
                 />
