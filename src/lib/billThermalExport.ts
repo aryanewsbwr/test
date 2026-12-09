@@ -1073,6 +1073,8 @@ export interface ReminderSlip {
   status?: string;
   statusColor?: string;
   canSend?: boolean;
+  // Left out of WhatsApp "send to all"
+  stopped?: boolean;
   note?: string;
 }
 
@@ -1170,6 +1172,7 @@ export function reminderSlipsPageHtml(slips: ReminderSlip[], forPrint: boolean):
       <div class="slip-actions">
         <button class="sa-remind" data-act="remind" data-id="${r.customerId}" ${r.canSend ? '' : 'disabled'}>रिमाइंडर</button>
         <button class="sa-paid" data-act="paid" data-id="${r.customerId}">Paid</button>
+        <button class="sa-stop${r.stopped ? ' on' : ''}" data-act="nosend" data-id="${r.customerId}" title="${r.stopped ? 'सभी को भेजें में फिर शामिल करें' : 'सभी को भेजें में न भेजें (जैसे संस्था)'}">${r.stopped ? '↺ चालू' : '🚫 रोकें'}</button>
       </div>
       ${r.status ? `<div class="slip-status" style="color:${slipEsc(r.statusColor || '#475569')}">${slipEsc(r.status)}</div>` : ''}
     </div>`).join(forPrint ? '\n<div class="page-break"></div>\n' : '');
@@ -1186,6 +1189,8 @@ export function reminderSlipsPageHtml(slips: ReminderSlip[], forPrint: boolean):
     .sa-remind { background: #25D366; border: 1px solid #128C7E; }
     .sa-remind:disabled { opacity: .4; cursor: default; }
     .sa-paid { background: #0A246A; border: 1px solid #000; }
+    .sa-stop { background: #fff; color: #6d28d9 !important; border: 1px solid #a78bfa; }
+    .sa-stop.on { background: #7c3aed; color: #fff !important; border-color: #5b21b6; }
     .slip-status { font-size: 10px; font-weight: 700; margin-top: 3px; }`;
 
   return `<!DOCTYPE html>

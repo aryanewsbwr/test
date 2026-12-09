@@ -16,6 +16,7 @@ import { printBillsPreprinted } from '@/lib/billPreprintedExport';
 import { printBillsThermal58mm } from '@/lib/billThermalExport';
 import ReceiptForm from '@/components/forms/ReceiptForm';
 import { printDueList } from '@/lib/dueListPrint';
+import { fetchNoSend, setNoSend } from '@/lib/noSend';
 import { isDue, dueTotal, byPriority, byRegionThenPriority } from '@/lib/dueRule';
 import { printSheet } from '@/lib/printSheet';
 import { company, loadCompany } from '@/lib/companyInfo';
@@ -304,6 +305,12 @@ export default function ReportsForm({
 
   // Due list: WhatsApp payment reminders and the Paid button (one customer's receipt entry)
   const [remindPicked, setRemindPicked] = useState<Set<number>>(new Set());
+  // Customers left out of WhatsApp "send to all" (organisations billed every few months); saved for every computer
+  const [noSend, setNoSendIds] = useState<Set<number>>(new Set());
+  const toggleNoSend = async (id: number) => {
+    try { setNoSendIds(await setNoSend(id, !noSend.has(id))); }
+    catch (err: any) { alert(`सेव नहीं हुआ: ${err.message || err}`); }
+  };
   const [remindAsk, setRemindAsk] = useState<any[] | null>(null);
   const [remindBusy, setRemindBusy] = useState(false);
   const [remindStatus, setRemindStatus] = useState('');
@@ -355,7 +362,7 @@ export default function ReportsForm({
     }
   }, []);
   useEffect(() => {
-    if (activeReport === 'due_region_summary') { loadRemindRegions(); loadRemindOpts(); }
+    if (activeReport === 'due_region_summary') { loadRemindRegions(); loadRemindOpts(); fetchNoSend().then(setNoSendIds).catch(() => {}); }
   }, [activeReport, loadRemindRegions, loadRemindOpts]);
   const leaveOut = leaveLatest && remindOpts?.latest_month ? remindOpts.latest_month : '';
 
@@ -802,9 +809,10 @@ export default function ReportsForm({
       lastBillMonth: d.lastBillMonth,
       papers: d.papers || [],
       canSend: !remindBusy && hasMobile(c) && !remindedRecently(last) && Number(d.balance) > minDue,
+      stopped: noSend.has(Number(c.customer_id)),
       status: !hasMobile(c) ? 'मोबाइल नंबर नहीं' : last ? `✓ भेजा ${remindDay(last)}` : 'अभी नहीं भेजा',
       statusColor: !hasMobile(c) ? '#64748b' : last ? (remindedThisMonth(last) ? '#128C7E' : '#64748b') : '#c2410c',
-      note: Number(d.balance) <= minDue ? `₹${minDue} या कम बकाया: नहीं भेजा जाएगा` : undefined
+      note: noSend.has(Number(c.customer_id)) ? '🚫 "सभी को भेजें" में नहीं जाएगा' : Number(d.balance) <= minDue ? `₹${minDue} या कम बकाया: नहीं भेजा जाएगा` : undefined
     };
   }) : [];
   // The 58mm view shows only the reminders that will really go out. Customers whose whole due is
@@ -824,6 +832,7 @@ export default function ReportsForm({
       if (!row) return;
       if (m.dueSlip === 'remind') setRemindAsk([row]);
       if (m.dueSlip === 'paid') setPaidFor(row);
+      if (m.dueSlip === 'nosend') toggleNoSend(Number(row.customer_id));
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
@@ -2027,10 +2036,10 @@ export default function ReportsForm({
                   <span className="font-bold text-[#075E54]">WhatsApp भुगतान रिमाइंडर:</span>
                   <button
                     disabled={remindBusy || dueRows.length === 0}
-                    onClick={() => setRemindAsk(dueRows)}
+                    onClick={() => setRemindAsk(dueRows.filter((c: any) => !noSend.has(Number(c.customer_id))))}
                     className="px-2 py-1 bg-[#25D366] hover:bg-[#1EBE5A] disabled:opacity-50 text-white font-bold border border-[#128C7E] cursor-pointer"
                   >
-                    सभी बकाया वालों को भेजें ({dueRows.filter(hasMobile).length} मोबाइल)
+                    सभी बकाया वालों को भेजें ({dueRows.filter((c: any) => hasMobile(c) && !noSend.has(Number(c.customer_id))).length} मोबाइल)
                   </button>
                   <button
                     disabled={remindBusy || picked.length === 0}
@@ -2042,8 +2051,9 @@ export default function ReportsForm({
                   {(() => {
                     // Every due customer in exactly one group, so the groups add up to the total (Rahul, 9 Dec 2026)
                     const slipBal = new Map(reminderSlips.map(r => [Number(r.customerId), Number(r.balance)]));
-                    let sentN = 0, leftN = 0, noMob = 0, small = 0;
+                    let sentN = 0, leftN = 0, noMob = 0, small = 0, stopped = 0;
                     for (const c of dueRows) {
+                      if (noSend.has(Number(c.customer_id))) { stopped++; continue; }
                       if (!hasMobile(c)) { noMob++; continue; }
                       if (remindedThisMonth(remindLast[String(c.customer_id)])) { sentN++; continue; }
                       const bal = slipBal.get(Number(c.customer_id)) ?? Number(c.final_balance);
@@ -2065,6 +2075,8 @@ export default function ReportsForm({
                         {box('📵 मोबाइल नहीं', noMob, '#64748b', 'ग्राहक के Phone में 10 अंक का मोबाइल नंबर नहीं — Customer Master में डालें')}
                         <span>+</span>
                         {box(`₹${minDue} या कम`, small, '#64748b', `बकाया ₹${minDue} या कम: रिमाइंडर नहीं भेजा जाता`)}
+                        <span>+</span>
+                        {box('🚫 रोके गए', stopped, '#7c3aed', '"सभी को भेजें" में नहीं जाते (जैसे संस्था, जिन्हें 3-4 महीने में बिल जाता है) — लिस्ट में "चालू करें" से वापस')}
                       </div>
                     );
                   })()}
@@ -2126,7 +2138,8 @@ export default function ReportsForm({
                   const total = dueTotal(listRows.map((c: any) => c.final_balance));
                   return (
                 <div>
-                  <div className="bg-white border border-slate-300 shadow-sm px-3 py-2 font-sans">
+                  {/* As wide as the table (long addresses), so the white sheet is always behind all of it */}
+                  <div className="bg-white border border-slate-300 shadow-sm px-3 py-2 font-sans w-fit min-w-full">
                     <table className="w-full text-[13px] border-collapse">
                       <thead>
                         <tr className="border-b-2 border-black text-[12px]">
@@ -2161,7 +2174,7 @@ export default function ReportsForm({
                               </td>
                             </tr>
                           )}
-                          <tr className="border-b border-slate-300 hover:bg-yellow-50">
+                          <tr className={`border-b border-slate-300 hover:bg-yellow-50 ${noSend.has(Number(c.customer_id)) ? 'bg-violet-50' : ''}`}>
                             <td className="print:hidden p-1 text-center">
                               <input
                                 type="checkbox"
@@ -2200,7 +2213,15 @@ export default function ReportsForm({
                                 >
                                   Paid
                                 </button>
+                                <button
+                                  title={noSend.has(Number(c.customer_id)) ? '"सभी को भेजें" में फिर से शामिल करें' : '"सभी को भेजें" (बिल और रिमाइंडर) में इसे न भेजें — जैसे संस्था'}
+                                  onClick={() => toggleNoSend(Number(c.customer_id))}
+                                  className={`px-1.5 py-0.5 font-bold border cursor-pointer text-[10px] ${noSend.has(Number(c.customer_id)) ? 'bg-violet-600 text-white border-violet-800' : 'bg-white text-violet-700 border-violet-400'}`}
+                                >
+                                  {noSend.has(Number(c.customer_id)) ? '↺ चालू करें' : '🚫 रोकें'}
+                                </button>
                               </div>
+                              {noSend.has(Number(c.customer_id)) && <div className="mt-0.5 text-[10px] font-bold text-violet-700">🚫 सभी को भेजें में नहीं</div>}
                               {!hasMobile(c) ? (
                                 <div className="mt-0.5 text-[10px] text-slate-500">मोबाइल नहीं</div>
                               ) : remindLast[String(c.customer_id)] ? (

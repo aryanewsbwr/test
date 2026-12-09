@@ -9,6 +9,7 @@ import { getReliableHindiName } from '@/lib/transliteration';
 import { billRoundOff, formatRoundOff, roundToFoxProRule } from '@/lib/billingEngine';
 import { generateDynamicUpiQrSvg } from '@/lib/upiQrHelper';
 import { printBillsThermal58mm, getThermalPublicationDisplayName } from '@/lib/billThermalExport';
+import { fetchNoSend, setNoSend } from '@/lib/noSend';
 
 interface BillThermalPreviewProps {
   bills: BillRecord[];
@@ -95,6 +96,13 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
   const [printMode, setPrintMode] = useState<BillPrintMode>(initialPrintMode);
   // The toolbar's Simple / Detail choice applies here too
   useEffect(() => { setPrintMode(initialPrintMode); }, [initialPrintMode]);
+  // Customers left out of WhatsApp "Send All" (organisations billed every few months); the same list as the due reminders
+  const [noSend, setNoSendIds] = useState<Set<number>>(new Set());
+  useEffect(() => { fetchNoSend().then(setNoSendIds).catch(() => {}); }, []);
+  const toggleNoSend = async (id: number) => {
+    try { setNoSendIds(await setNoSend(id, !noSend.has(id))); }
+    catch (err: any) { alert(`सेव नहीं हुआ: ${err.message || err}`); }
+  };
   const [viewAll, setViewAll] = useState(false);
   const [scale, setScale] = useState(1);
   const [isSendingWa, setIsSendingWa] = useState(false);
@@ -243,7 +251,8 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
   const handleSendAllWhatsApp = async () => {
     // Filter bills that have phone numbers
     // Bills with nothing to pay (advance covers them) are printed but not sent on WhatsApp
-    const eligibleBills = bills.filter(b => b.phone && b.phone.trim() !== '' && b.phone.trim() !== '---' && b.net_payable > 0);
+    const stoppedCount = bills.filter(b => noSend.has(Number(b.customer_id))).length;
+    const eligibleBills = bills.filter(b => b.phone && b.phone.trim() !== '' && b.phone.trim() !== '---' && b.net_payable > 0 && !noSend.has(Number(b.customer_id)));
     
     if (eligibleBills.length === 0) {
       setWaStatus({ type: 'error', message: 'No customers in this region have a valid mobile number.' });
@@ -258,7 +267,7 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
     }
 
     const confirmSend = window.confirm(
-      `Send WhatsApp bills to all ${eligibleBills.length} customer(s) with valid phone numbers in this region?\n(Total bills: ${bills.length})`
+      `Send WhatsApp bills to all ${eligibleBills.length} customer(s) with valid phone numbers in this region?\n(Total bills: ${bills.length})${stoppedCount ? `\n🚫 ${stoppedCount} रोके गए ग्राहकों को नहीं जाएगा` : ''}`
     );
     if (!confirmSend) return;
 
@@ -452,7 +461,19 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
   };
 
   // Kept outside the bill card so it never appears on the image sent to the customer
-  const renderSentBadge = (b: BillRecord) => {
+  const renderSentBadge = (b: BillRecord) => (
+    <>
+      {renderSentOnly(b)}
+      <button
+        onClick={() => toggleNoSend(Number(b.customer_id))}
+        title={noSend.has(Number(b.customer_id)) ? '"Send All" में फिर शामिल करें' : '"Send All" (बिल और रिमाइंडर) में इसे न भेजें — जैसे संस्था, जिन्हें 3-4 महीने में बिल जाता है'}
+        className={`mb-2 px-2 py-0.5 text-[11px] font-bold border rounded cursor-pointer ${noSend.has(Number(b.customer_id)) ? 'bg-violet-600 text-white border-violet-800' : 'bg-white text-violet-700 border-violet-400'}`}
+      >
+        {noSend.has(Number(b.customer_id)) ? '🚫 Send All में नहीं जाएगा — ↺ चालू करें' : '🚫 Send All में न भेजें'}
+      </button>
+    </>
+  );
+  const renderSentOnly = (b: BillRecord) => {
     const sent = waSent[waSentKey(b)];
     if (!sent) return null;
     return (
