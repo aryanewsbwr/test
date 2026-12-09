@@ -108,6 +108,8 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
   // Bills already sent on WhatsApp, keyed by customer + bill month
   const [waSent, setWaSent] = useState<Record<string, { sent_at: string; status: string; manual?: boolean }>>({});
   const [waCheckFailed, setWaCheckFailed] = useState(false);
+  // After Send All: the customers it could not send to, with the reason, kept on screen until closed
+  const [waMissed, setWaMissed] = useState<{ bill: BillRecord; reason: string }[] | null>(null);
   const [sendAllPrompt, setSendAllPrompt] = useState<{ newBills: BillRecord[]; sentBills: BillRecord[] } | null>(null);
 
   const monthsKey = Array.from(new Set((bills || []).map(billMonthKey))).join('|');
@@ -263,7 +265,10 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
     await sendWhatsAppBatch(eligibleBills);
   };
 
+  // Each customer's result in the current Send All run
+  let outcome = new Map<string, { ok: boolean; final?: boolean; reason?: string }>();
   const sendWhatsAppBatch = async (eligibleBills: BillRecord[]) => {
+    setWaMissed(null);
     setSendAllPrompt(null);
     setIsSendingWaAll(true);
     setWaProgress({ sent: 0, total: eligibleBills.length });
@@ -273,91 +278,109 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
       // Send in batches of 15 to show progress smoothly and bound browser memory
       const chunkSize = 15;
       const counts = { sent: 0, failed: 0, skipped: 0 };
+      outcome = new Map();
       let inFlight: Promise<void> = Promise.resolve();
       let fontEmbedCSS: string | undefined;
       const sendChunk = async (chunkBills: BillRecord[], chunkPayload: any[], sentSoFar: number) => {
         await sendChunkTo(chunkBills, chunkPayload, counts);
-        setWaProgress({ sent: sentSoFar, total: eligibleBills.length });
+        setWaProgress(p => ({ sent: sentSoFar, total: p?.total || eligibleBills.length }));
       };
 
-      for (let i = 0; i < eligibleBills.length; i += chunkSize) {
-        const chunkBills = eligibleBills.slice(i, i + chunkSize);
+      // One run over a list of bills (the whole list, then once more for the ones that did not go)
+      const runOnce = async (list: BillRecord[]) => {
+        inFlight = Promise.resolve();
+        for (let i = 0; i < list.length; i += chunkSize) {
+          const chunkBills = list.slice(i, i + chunkSize);
 
-        // Render this chunk off-screen, then rasterize each bill card in the browser
-        // (where Devanagari fonts exist) — exactly like the single-send path. This is
-        // what prevents the tofu/blocks that the server-side SVG image produced.
-        captureRefs.current.clear();
-        await new Promise<void>((resolve) => {
-          setCaptureChunk(chunkBills);
-          // A hidden tab gets no animation frames, so a timer also finishes the wait (no pause when you switch tabs)
-          let done = false;
-          const finish = () => { if (!done) { done = true; resolve(); } };
-          setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(finish)), 40);
-          setTimeout(finish, 250);
-        });
-        // Every bill card must be on the page before its picture is taken (up to 3 s more if the page is busy)
-        for (let w = 0; w < 30 && captureRefs.current.size < chunkBills.length; w++) {
-          await new Promise(r => setTimeout(r, 100));
-        }
-        try { await (document as any).fonts?.ready; } catch { /* fonts API unavailable */ }
-
-        const chunkImages: (string | undefined)[] = [];
-        // The web fonts are read and embedded once for the whole run, not again for every bill
-        const firstEl = captureRefs.current.get(0);
-        if (fontEmbedCSS === undefined && firstEl) { try { fontEmbedCSS = await getFontEmbedCSS(firstEl); } catch { fontEmbedCSS = undefined; } }
-        // Each font file once, and only the alphabets that are on these bills (same look, much lighter picture)
-        let chunkText = '';
-        captureRefs.current.forEach(el => { chunkText += el.textContent || ''; });
-        const chunkFontCSS = fontEmbedCSS ? trimFontEmbedCSS(fontEmbedCSS, chunkText) : undefined;
-        for (let j = 0; j < chunkBills.length; j++) {
-          const el = captureRefs.current.get(j);
-          if (!el) { chunkImages[j] = undefined; continue; }
-          try {
-            // JPEG quality 80: looks the same on a phone (checked), a quarter smaller than 92, so the upload is quicker
-            chunkImages[j] = await toJpeg(el, {
-              quality: 0.8,
-              pixelRatio: 2,
-              backgroundColor: '#ffffff',
-              ...(chunkFontCSS ? { fontEmbedCSS: chunkFontCSS } : {})
-            });
-            // Let the screen breathe between bills so the page does not freeze
-            await new Promise(r => setTimeout(r, 0));
-          } catch (imgErr) {
-            console.warn('Could not rasterize bill for bulk WhatsApp send:', imgErr);
-            chunkImages[j] = undefined;
+          // Render this chunk off-screen, then rasterize each bill card in the browser
+          // (where Devanagari fonts exist) — exactly like the single-send path. This is
+          // what prevents the tofu/blocks that the server-side SVG image produced.
+          captureRefs.current.clear();
+          await new Promise<void>((resolve) => {
+            setCaptureChunk(chunkBills);
+            // A hidden tab gets no animation frames, so a timer also finishes the wait (no pause when you switch tabs)
+            let done = false;
+            const finish = () => { if (!done) { done = true; resolve(); } };
+            setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(finish)), 40);
+            setTimeout(finish, 250);
+          });
+          // Every bill card must be on the page before its picture is taken (up to 3 s more if the page is busy)
+          for (let w = 0; w < 30 && captureRefs.current.size < chunkBills.length; w++) {
+            await new Promise(r => setTimeout(r, 100));
           }
+          try { await (document as any).fonts?.ready; } catch { /* fonts API unavailable */ }
+
+          const chunkImages: (string | undefined)[] = [];
+          // The web fonts are read and embedded once for the whole run, not again for every bill
+          const firstEl = captureRefs.current.get(0);
+          if (fontEmbedCSS === undefined && firstEl) { try { fontEmbedCSS = await getFontEmbedCSS(firstEl); } catch { fontEmbedCSS = undefined; } }
+          // Each font file once, and only the alphabets that are on these bills (same look, much lighter picture)
+          let chunkText = '';
+          captureRefs.current.forEach(el => { chunkText += el.textContent || ''; });
+          const chunkFontCSS = fontEmbedCSS ? trimFontEmbedCSS(fontEmbedCSS, chunkText) : undefined;
+          for (let j = 0; j < chunkBills.length; j++) {
+            const el = captureRefs.current.get(j);
+            if (!el) { chunkImages[j] = undefined; continue; }
+            try {
+              // JPEG quality 80: looks the same on a phone (checked), a quarter smaller than 92, so the upload is quicker
+              chunkImages[j] = await toJpeg(el, {
+                quality: 0.8,
+                pixelRatio: 2,
+                backgroundColor: '#ffffff',
+                ...(chunkFontCSS ? { fontEmbedCSS: chunkFontCSS } : {})
+              });
+              // Let the screen breathe between bills so the page does not freeze
+              await new Promise(r => setTimeout(r, 0));
+            } catch (imgErr) {
+              console.warn('Could not rasterize bill for bulk WhatsApp send:', imgErr);
+              chunkImages[j] = undefined;
+            }
+          }
+
+          const chunkPayload = chunkBills.map((b, j) => ({
+            bill_no: b.bill_no || b.customer_id,
+            customer_id: b.customer_id,
+            customer_name: b.customer_name,
+            customer_hindi: getReliableHindiName(b.customer_hindi || '', b.customer_name),
+            month: `${b.month || ''} ${b.year || ''}`.trim() || 'Oct 2026',
+            region_name: b.region_name || b.region_id,
+            phone: b.phone,
+            items: b.items || [],
+            paper_amount: b.paper_amount || 0,
+            delivery_charge: b.delivery_charge || 0,
+            current_bill: b.current_bill,
+            paid_amount: b.paid_amount || 0,
+            previous_due: b.previous_due || 0,
+            net_payable: b.net_payable || 0,
+            image_base64: chunkImages[j]
+          }));
+
+          // The server sends this group while the page already draws the next one
+          await inFlight;
+          const sentSoFar = Math.min(i + chunkBills.length, list.length);
+          inFlight = sendChunk(chunkBills, chunkPayload, sentSoFar);
         }
-
-        const chunkPayload = chunkBills.map((b, j) => ({
-          bill_no: b.bill_no || b.customer_id,
-          customer_id: b.customer_id,
-          customer_name: b.customer_name,
-          customer_hindi: getReliableHindiName(b.customer_hindi || '', b.customer_name),
-          month: `${b.month || ''} ${b.year || ''}`.trim() || 'Oct 2026',
-          region_name: b.region_name || b.region_id,
-          phone: b.phone,
-          items: b.items || [],
-          paper_amount: b.paper_amount || 0,
-          delivery_charge: b.delivery_charge || 0,
-          current_bill: b.current_bill,
-          paid_amount: b.paid_amount || 0,
-          previous_due: b.previous_due || 0,
-          net_payable: b.net_payable || 0,
-          image_base64: chunkImages[j]
-        }));
-
-        // The server sends this group while the page already draws the next one
         await inFlight;
-        const sentSoFar = Math.min(i + chunkBills.length, eligibleBills.length);
-        inFlight = sendChunk(chunkBills, chunkPayload, sentSoFar);
+      };
+      await runOnce(eligibleBills);
+      // Anything that did not go (a group lost on the way, a WhatsApp error) is tried once more by itself
+      const notSent = (l: BillRecord[]) => l.filter(x => !outcome.get(String(x.customer_id))?.ok && !outcome.get(String(x.customer_id))?.final);
+      const retry = notSent(eligibleBills);
+      if (retry.length) {
+        setWaStatus({ type: 'error', message: `${retry.length} बिल नहीं गए — एक बार फिर भेज रहे हैं...` });
+        setWaProgress({ sent: 0, total: retry.length });
+        counts.failed -= retry.length;
+        await runOnce(retry);
       }
-      await inFlight;
+      const missed = eligibleBills.filter(x => !outcome.get(String(x.customer_id))?.ok)
+        .map(x => ({ bill: x, reason: outcome.get(String(x.customer_id))?.reason || 'नहीं गया' }));
+      setWaMissed(missed.length ? missed : null);
 
       setCaptureChunk(null);
 
       setWaStatus({
         type: counts.sent > 0 ? 'success' : 'error',
-        message: `WhatsApp batch completed: ${counts.sent} delivered successfully${counts.failed > 0 ? `, ${counts.failed} failed` : ''}${counts.skipped > 0 ? `, ${counts.skipped} skipped` : ''}.`
+        message: `पूरा हुआ — ${eligibleBills.length} में से ✓ भेजे ${eligibleBills.filter(x => outcome.get(String(x.customer_id))?.ok).length} · ✗ नहीं गए ${eligibleBills.filter(x => !outcome.get(String(x.customer_id))?.ok).length}${bills.length > eligibleBills.length ? ` · ${bills.length - eligibleBills.length} बिल मोबाइल नहीं / कुछ देना नहीं` : ''}`
       });
     } catch (err: any) {
       setCaptureChunk(null);
@@ -365,7 +388,6 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
     } finally {
       setIsSendingWaAll(false);
       setWaProgress(null);
-      setTimeout(() => setWaStatus(null), 8000);
     }
   };
 
@@ -399,6 +421,16 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
           counts.failed += data.failed_count || 0;
           counts.skipped += data.skipped_count || 0;
           const sentIds = new Set((data.results || []).filter((r: any) => r.success).map((r: any) => String(r.customer_id)));
+          for (const b of partBills) {
+            const mine = (data.results || []).filter((r: any) => String(r.customer_id) === String(b.customer_id));
+            if (mine.some((r: any) => r.success)) { outcome.set(String(b.customer_id), { ok: true }); continue; }
+            const r = mine[0];
+            // A wrong / missing number will not work on a second try either
+            const final = !!r && r.status === 'skipped';
+            const reason = !r ? 'जवाब नहीं आया' : r.reason === 'No phone' ? 'मोबाइल नहीं' : r.reason === 'Invalid phone format' ? 'मोबाइल नंबर गलत'
+              : String(r.errorJson?.error?.error_data?.details || r.errorJson?.error?.message || r.error || r.errorCode || 'WhatsApp ने मना किया');
+            outcome.set(String(b.customer_id), { ok: false, final, reason });
+          }
           markBillsSent(partBills.filter(b => sentIds.has(String(b.customer_id))));
           if (data.failed_count > 0 && Array.isArray(data.results)) {
             const firstFail = data.results.find((r: any) => !r.success && r.status !== 'skipped');
@@ -408,10 +440,12 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
           }
         } else {
           counts.failed += partBills.length;
+          for (const b of partBills) outcome.set(String(b.customer_id), { ok: false, reason: String(data.error || 'सर्वर की गड़बड़ी') });
           console.error('[WhatsApp Batch API Error]:', data.error);
         }
       } catch (err) {
         counts.failed += partBills.length;
+        for (const b of partBills) outcome.set(String(b.customer_id), { ok: false, reason: 'इंटरनेट / सर्वर से जवाब नहीं' });
         console.error('[WhatsApp Batch Network Error]:', err);
       }
     }
@@ -871,6 +905,24 @@ export const BillThermalPreview: React.FC<BillThermalPreviewProps> = ({
         }`}>
           {waStatus.type === 'success' ? <CheckCircle className="w-4 h-4 flex-shrink-0" /> : <AlertCircle className="w-4 h-4 flex-shrink-0" />}
           <span>{waStatus.message}</span>
+        </div>
+      )}
+
+      {waMissed && !isSendingWaAll && (
+        <div className="w-full max-w-2xl px-3 py-2 mb-2 rounded text-xs bg-red-50 text-red-900 border border-red-300">
+          <div className="flex items-center gap-2 font-bold">
+            <AlertCircle className="w-4 h-4 flex-shrink-0" />
+            <span>{waMissed.length} ग्राहकों को बिल नहीं गया (दो बार कोशिश की):</span>
+            <button onClick={() => sendWhatsAppBatch(waMissed.map(m => m.bill))} className="ml-auto px-2 py-0.5 bg-[#25D366] text-white border border-[#128C7E] cursor-pointer">इन्हें फिर भेजें</button>
+            <button onClick={() => setWaMissed(null)} className="px-2 py-0.5 bg-white border border-slate-400 cursor-pointer">बंद करें</button>
+          </div>
+          <div className="mt-1 max-h-40 overflow-y-auto">
+            {waMissed.map(m => (
+              <div key={String(m.bill.customer_id)} className="border-t border-red-200 py-0.5">
+                #{m.bill.customer_id} {m.bill.customer_name} · {m.bill.phone} — <span className="text-red-700">{m.reason}</span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

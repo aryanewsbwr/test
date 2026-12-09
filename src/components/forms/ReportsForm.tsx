@@ -49,7 +49,8 @@ const remindDay = (when: string) => {
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 const hasMobile = (c: any) => /(?<!\d)[6-9]\d{9}(?!\d)/.test(String(c.phone || '').replace(/\b91(?=[6-9]\d{9}\b)/g, ''));
-const REMINDERS_AT_ONCE = 10;
+// 5 a time: the server sends them one after another and must answer within a minute
+const REMINDERS_AT_ONCE = 5;
 
 interface ReportsFormProps {
   onClose: () => void;
@@ -650,40 +651,67 @@ export default function ReportsForm({
     setViewMode('preview');
   };
 
-  // Sends the reminder a few customers at a time and says how it went
+  // Sends the reminder a few customers at a time and says how it went. A group that gets no answer (the
+  // server took too long, the internet dropped) no longer stops the run: it is counted, the run carries
+  // on, and everyone not reached is tried once more at the end, one by one. Who was still missed, and
+  // why, stays on screen (Rahul, 9 Dec 2026: "send to all" sometimes left customers out).
   const sendReminders = async (list: any[]) => {
     setRemindAsk(null);
     setRemindBusy(true);
-    let sent = 0, skipped = 0, failed = 0;
-    const reasons = new Map<string, number>();
-    try {
-      for (let i = 0; i < list.length; i += REMINDERS_AT_ONCE) {
-        setRemindStatus(`भेज रहे हैं... ${i} / ${list.length}  —  ✓ भेजे: ${sent} · छोड़े: ${skipped} · ✗ नहीं गए: ${failed}`);
+    const nameOf = new Map(list.map(c => [Number(c.customer_id), String(c.name || c.name_eng || `#${c.customer_id}`)]));
+    // customer -> 'sent' | 'skipped: reason' | 'failed: reason'
+    const result = new Map<number, { status: 'sent' | 'skipped' | 'failed'; reason?: string }>();
+    const hindiWhy = (r: any) => String(r || '')
+      .replace(/^Customer not found$/, 'ग्राहक नहीं मिला').replace(/^Nothing due$/, 'बकाया नहीं')
+      .replace(/^Due Rs (\d+) or less$/, 'बकाया ₹$1 या कम').replace(/^No mobile number$/, 'मोबाइल नहीं')
+      .replace(/^Reminded in the last (\d+) days$/, 'पिछले $1 दिन में भेजा जा चुका');
+    const tally = () => {
+      let sent = 0, skipped = 0, failed = 0;
+      result.forEach(r => { if (r.status === 'sent') sent++; else if (r.status === 'skipped') skipped++; else failed++; });
+      return { sent, skipped, failed };
+    };
+    const sendGroup = async (ids: number[]) => {
+      try {
         const res = await fetch('/api/whatsapp/reminder', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ customer_ids: list.slice(i, i + REMINDERS_AT_ONCE).map(c => c.customer_id), leave_out: leaveOut, min_amount: minDue })
+          body: JSON.stringify({ customer_ids: ids, leave_out: leaveOut, min_amount: minDue })
         });
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error || 'Reminder not sent.');
-        sent += json.sent; skipped += json.skipped; failed += json.failed;
-        for (const r of json.results || []) {
-          if (r.status !== 'sent' && r.reason) {
-            // The server's reasons, in Hindi
-            const why = String(r.reason)
-              .replace(/^Customer not found$/, 'ग्राहक नहीं मिला').replace(/^Nothing due$/, 'बकाया नहीं')
-              .replace(/^Due Rs (\d+) or less$/, 'बकाया ₹$1 या कम').replace(/^No mobile number$/, 'मोबाइल नहीं')
-              .replace(/^Reminded in the last (\d+) days$/, 'पिछले $1 दिन में भेजा जा चुका');
-            reasons.set(why, (reasons.get(why) || 0) + 1);
-          }
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || `सर्वर ने जवाब नहीं दिया (${res.status})`);
+        for (const id of ids) {
+          const mine = (json.results || []).filter((r: any) => Number(r.customer_id) === id);
+          if (mine.some((r: any) => r.status === 'sent')) result.set(id, { status: 'sent' });
+          else if (mine.length && mine.every((r: any) => r.status === 'skipped')) result.set(id, { status: 'skipped', reason: hindiWhy(mine[0].reason) });
+          else result.set(id, { status: 'failed', reason: hindiWhy(mine[0]?.reason) || 'जवाब नहीं आया' });
         }
+      } catch (err: any) {
+        for (const id of ids) result.set(id, { status: 'failed', reason: err?.message || 'इंटरनेट / सर्वर से जवाब नहीं' });
       }
+    };
+    try {
+      const ids = list.map(c => Number(c.customer_id));
+      for (let i = 0; i < ids.length; i += REMINDERS_AT_ONCE) {
+        const t = tally();
+        setRemindStatus(`भेज रहे हैं... ${i} / ${ids.length}  —  ✓ भेजे: ${t.sent} · छोड़े: ${t.skipped} · ✗ नहीं गए: ${t.failed}`);
+        await sendGroup(ids.slice(i, i + REMINDERS_AT_ONCE));
+      }
+      // Once more, one at a time, for everyone the first round did not reach
+      const again = ids.filter(id => result.get(id)?.status === 'failed');
+      for (let k = 0; k < again.length; k++) {
+        setRemindStatus(`${again.length} नहीं गए — फिर भेज रहे हैं... ${k} / ${again.length}`);
+        await sendGroup([again[k]]);
+      }
+      const t = tally();
+      const reasons = new Map<string, number>();
+      result.forEach(r => { if (r.status === 'skipped' && r.reason) reasons.set(r.reason, (reasons.get(r.reason) || 0) + 1); });
       const why = Array.from(reasons.entries()).map(([r, n]) => `${r}: ${n}`).join(' · ');
-      setRemindStatus(`पूरा हुआ — ${list.length} में से: ✓ भेजे ${sent} · छोड़े ${skipped} (पहले भेजा / मोबाइल नहीं / कम बकाया) · ✗ नहीं गए ${failed}${why ? `
-कारण: ${why}` : ''}`);
+      const missed = ids.filter(id => result.get(id)?.status === 'failed')
+        .map(id => `#${id} ${nameOf.get(id)} — ${result.get(id)?.reason}`);
+      setRemindStatus(`पूरा हुआ — ${ids.length} में से: ✓ भेजे ${t.sent} · छोड़े ${t.skipped} · ✗ नहीं गए ${t.failed}`
+        + (why ? `\nछोड़े क्यों: ${why}` : '')
+        + (missed.length ? `\nनहीं गए (दो बार कोशिश की):\n${missed.join('\n')}` : ''));
       setRemindPicked(new Set());
-    } catch (err: any) {
-      setRemindStatus(`रिमाइंडर रुक गया (${sent} भेजे जा चुके): ${err.message || err}`);
     } finally {
       setRemindBusy(false);
       loadRemindRegions();
