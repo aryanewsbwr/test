@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { readPackage, packageTotals } from '@/lib/bankMilanPackage';
 import { useWindowActive } from '@/components/MdiWindow';
 import { allCustomers, CachedCustomer, searchCustomers } from '@/lib/customerCache';
-import { HAWKER_CODES, parseCsv, parsePhonePeStatement, parsePnbStatement, parsePaytmStatement } from '@/lib/bankMilan';
+import { HAWKER_CODES, parseCsv, parsePhonePeStatement, parsePnbStatement, parsePaytmStatement, withoutOwnDeposits } from '@/lib/bankMilan';
 import { afterUtr, printRegister, SHEET_ORDERS, type SheetOrder } from '@/lib/bankRegisterPrint';
 import { nameReceiptHtml, pendingCheckHtml, printHtml, openHtml } from '@/lib/bankPendingPrint';
 import { regionsHtml } from '@/lib/bankRegions';
@@ -139,7 +139,8 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
       const res = await fetch(`/api/bank-milan?from=${a}&to=${b}&show=all`, { cache: 'no-store' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'लोड नहीं हुआ');
-      let list = data.rows || [];
+      // ATM / cash deposits are never printed (seen on the screen only)
+      let list: any[] = withoutOwnDeposits<any>(data.rows || []);
       if (!list.length) throw new Error('इन तारीखों में कोई जमा नहीं');
       // Only the credits after the UTR written last on the paper sheet
       if (range?.utr) {
@@ -166,7 +167,8 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'लोड नहीं हुआ');
       setMsg(null);
-      printHtml(kind === 'naam' ? nameReceiptHtml(data.rows || []) : pendingCheckHtml(data.rows || []));
+      const rows: any[] = withoutOwnDeposits<any>(data.rows || []);
+      printHtml(kind === 'naam' ? nameReceiptHtml(rows) : pendingCheckHtml(rows));
     } catch (err: any) { setMsg({ text: err.message, error: true }); }
   };
 

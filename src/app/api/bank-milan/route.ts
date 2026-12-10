@@ -168,7 +168,7 @@ async function checkReport() {
   const fy = fySuffix();
   const [{ byId }, credits, receipts, issues, collect] = await Promise.all([
     customers(),
-    allRows('bank_credits', 'key, credit_date, amount, payer_name, parent_key, status, customer_id, receipt_no, hawker', 'key'),
+    allRows('bank_credits', 'key, credit_date, amount, payer_name, narration, parent_key, status, customer_id, receipt_no, hawker', 'key'),
     pagedRows(`receipt${fy}`, 'customer_id, mal_recp_amt, less_amt, month, recp_date, remarks', ['id'], true, 15000),
     db.from(`receiptissue${fy}`).select('*').then(({ data }) => data || []),
     db.from('collect').select('*').then(({ data }) => data || [])

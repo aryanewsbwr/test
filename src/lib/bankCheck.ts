@@ -9,6 +9,7 @@
 // Plus the credits whose customer is not chosen yet (ग्राहक नहीं भरा).
 
 import { receiptDay, SINCE } from './bankDouble';
+import { isOwnDeposit } from './bankMilan';
 
 // VB6 collectors -> the hawker codes of the register
 export const COLLECTOR_CODE: Record<number, string> = { 1: 'sala', 2: 'nemi', 3: 'swap', 4: 'jagd', 6: 'pawa', 7: 'duka', 12: 'para' };
@@ -88,7 +89,8 @@ export function buildCheck(input: {
 
   for (const c of [...input.credits].sort((a, b) => a.credit_date.localeCompare(b.credit_date) || a.key.localeCompare(b.key))) {
     if (c.status === 'out') continue;
-    if (c.status !== 'ok' || !c.customer_id) { if (!c.parent_key && !parts.has(c.key)) out.noCustomer.push(row(c, [], '')); continue; }
+    // ATM / cash deposits (Rahul's own) are not customers' money and are never printed
+    if (c.status !== 'ok' || !c.customer_id) { if (!c.parent_key && !parts.has(c.key) && !isOwnDeposit(c)) out.noCustomer.push(row(c, [], '')); continue; }
     const amount = parts.has(c.key) ? Math.round((Number(c.amount) - (parts.get(c.key) || 0)) * 100) / 100 : Number(c.amount);
     if (!(amount > 0)) continue;
     const mine = Array.from(byCust.get(Number(c.customer_id))?.values() || []).filter(r => !r.day || r.day >= SINCE);

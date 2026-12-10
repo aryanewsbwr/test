@@ -195,3 +195,17 @@ export const HAWKER_CODES: Record<string, string> = {
   sala: 'Salam', pawa: 'PawanKaluDada', kalu: 'PawanKaluDada', duka: 'दुकान (Office)', para: 'Paras',
   nemi: 'Nemi Nath Ji', jagd: 'Jagdish', swap: 'Swapnil'
 };
+
+/**
+ * Rahul's own money into the account (ATM deposit, cash deposit): shown on the Bank Milan screen, never
+ * printed, so staff do not see it on the sheets (9 Dec 2026). PNB writes them "ATM DEP 3073 PNB ...",
+ * "CASH DEP ...", "BY CASH ...". A split part goes with its credit.
+ */
+const OWN_DEPOSIT = /(^|[^A-Z])(ATM\s*DEP|CASH\s*DEP(OSIT)?|CSH\s*DEP|BY\s+CASH|CDM\s*DEP|SELF\s+DEP(OSIT)?)([^A-Z]|$)/i;
+export const isOwnDeposit = (r: { narration?: string | null; payer_name?: string | null }) =>
+  OWN_DEPOSIT.test(String(r.narration || '')) || OWN_DEPOSIT.test(String(r.payer_name || ''));
+/** The rows to print: without own deposits (and their parts) */
+export function withoutOwnDeposits<T extends { key: string; parent_key?: string | null; narration?: string | null; payer_name?: string | null }>(rows: T[]): T[] {
+  const own = new Set(rows.filter(isOwnDeposit).map(r => r.key));
+  return rows.filter(r => !own.has(r.key) && !(r.parent_key && own.has(r.parent_key)));
+}
