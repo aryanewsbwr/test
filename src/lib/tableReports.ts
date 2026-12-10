@@ -408,7 +408,7 @@ export const REPORTS: Record<string, Builder> = {
   },
 
   // Receipt report (Receipt Number Wise and Actual Amount, one report): receipts in receipt-number
-  // order with what was received. One collector or one receipt book chosen -> shown in the heading.
+  // order with what was received. The dates filter goes by the Ml. Date (shown as a column). One collector or one receipt book chosen -> shown in the heading.
   async receipt_nowise(f) {
     const m = await masters();
     const list = (await receipts(m)).filter(receiptFilter(m, f))
@@ -418,7 +418,7 @@ export const REPORTS: Record<string, Builder> = {
     // receipts, his total; a grand total at the end. Columns: R Amt, RP Amt, L Amt, receipt no.,
     // customer, region, payment mode.
     const row = (r: Receipt) => ({
-      ramt: r.ramt, amount: r.amount, less: r.less, manual: r.manual || '-', customer: custName(m, r.customer_id),
+      ramt: r.ramt, amount: r.amount, less: r.less, manual: r.manual || '-', mldate: dmy(r.date), customer: custName(m, r.customer_id),
       region: regionName(m, custRegion(m, r.customer_id)), mode: receiptRow(m, r).mode
     });
     const books = (rs: Receipt[]) => Array.from(new Set(rs.filter(r => r.bookFrom).map(r => `${r.bookFrom}–${r.bookTo}`)));
@@ -453,7 +453,8 @@ export const REPORTS: Record<string, Builder> = {
       title: 'RECEIPT REPORT', subtitle: heading.join(' · '),
       columns: [
         money('ramt', 'R Amt.'), money('amount', 'Rp Amt.'), money('less', 'L Amt.'), text('manual', 'रसीद नं.'),
-        text('customer', 'ग्राहक'), text('region', 'क्षेत्र'), text('mode', 'तरीका')
+        // The date the dates filter goes by: the Ml. Date (the Rep. Date only for a receipt without one)
+        text('mldate', 'Ml. Date'), text('customer', 'ग्राहक'), text('region', 'क्षेत्र'), text('mode', 'तरीका')
       ],
       groups, totals: totalsOf(all_, ['ramt', 'amount', 'less'], { manual: `कुल ${all_.length} रसीद` }),
       note: gaps ? `बीच में ${gaps} रसीद नंबर नहीं मिले (रद्द या बाकी): ${missing.slice(0, 200).join(', ')}${missing.length > 200 ? ' …' : ''}` : undefined
