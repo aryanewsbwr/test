@@ -1022,17 +1022,17 @@ export default function CustomerForm({
                 type="number"
                 value={priority}
                 onChange={(e) => setPriority(Number(e.target.value))}
-                className="w-20 px-1.5 py-0.5 border border-[#808080] bg-white font-mono font-bold text-center"
+                className="w-0 flex-1 min-w-0 px-1.5 py-0.5 border border-[#808080] bg-white font-mono font-bold text-center"
               />
-              {/* The customer's number, read-only (a new customer gets it on Save) */}
-              <label className="ml-2 font-bold text-slate-800 whitespace-nowrap">Cust. ID</label>
+              {/* The customer's number, read-only (a new customer gets it on Save); both boxes share the line's width */}
+              <label className="ml-1 font-bold text-slate-800 whitespace-nowrap shrink-0">Cust. ID</label>
               <input
                 type="text"
                 readOnly
                 tabIndex={-1}
                 value={selectedCustId ? String(selectedCustId) : 'नया'}
                 title="ग्राहक नंबर (बदला नहीं जा सकता)"
-                className="w-20 px-1.5 py-0.5 border border-[#808080] bg-[#F4F4F4] font-mono font-bold text-center text-blue-900 select-all"
+                className="w-0 flex-1 min-w-0 px-1.5 py-0.5 border border-[#808080] bg-[#F4F4F4] font-mono font-bold text-center text-blue-900 select-all"
               />
             </div>
 
