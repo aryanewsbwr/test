@@ -8,6 +8,7 @@ import { buildCheck } from '@/lib/bankCheck';
 import { refreshBalances } from '@/lib/refreshBalances';
 import { checkForReceipts, makeReceiptBatch, nextUpiNumbers, receiptSetting, setReceiptSetting, undoBatch } from '@/lib/bankReceipts';
 import { parseGpayText } from '@/lib/gpayStatement';
+import { pdfItemsToRows, type PdfItem } from '@/lib/pdfRows';
 import { fySerials, filePositions } from '@/lib/bankSerial';
 
 export const dynamic = 'force-dynamic';
@@ -385,6 +386,24 @@ export async function POST(req: NextRequest) {
     if (body.action === 'phonepe') {
       const rows: { utr: string; name: string }[] = Array.isArray(body.rows) ? body.rows : [];
       return NextResponse.json({ ok: true, rows: rows.length, updated: await addNames(rows) });
+    }
+
+    // Any statement PDF (PNB, PhonePe, Paytm, Google Pay): its table rows, rebuilt from where the words sit, for the
+    // same readers as a CSV file (the browser reads them; nothing is saved here)
+    if (body.action === 'pdf_rows') {
+      const raw = String(body.pdf_base64 || '');
+      if (!raw || raw.length > 8_000_000) return NextResponse.json({ error: 'PDF फाइल नहीं मिली (या बहुत बड़ी है)' }, { status: 400 });
+      const { getDocumentProxy } = await import('unpdf');
+      let pdf: any;
+      try { pdf = await getDocumentProxy(new Uint8Array(Buffer.from(raw, 'base64'))); }
+      catch { return NextResponse.json({ error: 'यह PDF नहीं खुली (शायद पासवर्ड वाली है) — बिना पासवर्ड का PDF, या CSV/Excel डालें' }, { status: 400 }); }
+      const pages: PdfItem[][] = [];
+      for (let n = 1; n <= Math.min(pdf.numPages, 200); n++) {
+        const content = await (await pdf.getPage(n)).getTextContent();
+        pages.push((content.items as any[]).filter(i => typeof i.str === 'string').map(i => ({ str: i.str, x: i.transform[4], y: i.transform[5], w: i.width || 0 })));
+      }
+      if (!pages.some(p => p.some(i => i.str.trim()))) return NextResponse.json({ error: 'इस PDF में लिखा हुआ text नहीं है (यह फोटो/स्कैन है) — बैंक/ऐप से CSV या Excel डाउनलोड करें' }, { status: 400 });
+      return NextResponse.json({ ok: true, rows: pdfItemsToRows(pages) });
     }
 
     // Google Pay statement (PDF, sent as base64): read here, then its received money as above

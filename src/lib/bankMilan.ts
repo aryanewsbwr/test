@@ -59,23 +59,42 @@ const MONTHS: Record<string, string> = { jan: '01', feb: '02', mar: '03', apr: '
 // 24/11/2026, 24-11-2026, 24.11.2026, 24-Nov-2026, 24 Nov 2026, 2026-11-24 (a time after it is fine)
 const isoFromDmy = (d: string) => {
   const t = String(d || '').trim();
-  let m = t.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/);
-  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-  m = t.match(/^(\d{1,2})[\s/-]([A-Za-z]{3})[A-Za-z]*[\s/-](\d{4})/);
-  if (m && MONTHS[m[2].toLowerCase()]) return `${m[3]}-${MONTHS[m[2].toLowerCase()]}-${m[1].padStart(2, '0')}`;
+  const year = (y: string) => (y.length === 2 ? `20${y}` : y);   // 24/11/26 = 2026
+  let m = t.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2}(?!\d))/);
+  if (m && Number(m[2]) >= 1 && Number(m[2]) <= 12) return `${year(m[3])}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  m = t.match(/^(\d{1,2})[\s/-]([A-Za-z]{3})[A-Za-z]*,?[\s/-](\d{4}|\d{2}(?!\d))/);
+  if (m && MONTHS[m[2].toLowerCase()]) return `${year(m[3])}-${MONTHS[m[2].toLowerCase()]}-${m[1].padStart(2, '0')}`;
   m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
   return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
 };
 const money = (s: string) => Number(String(s || '').replace(/,|cr\.?|₹|inr/gi, '').trim()) || 0;
 
 // The columns of a statement with a heading row (Txn Date, Description, Cr Amount...), whatever their order
+// (heading words like "Credit Amount (INR)", "Cr. Amt", "Deposits", "Txn Date & Time" are understood; a statement with
+// one Amount column and a Dr/Cr column works too)
 function headingColumns(row: string[]) {
-  const at = (re: RegExp) => row.findIndex(c => re.test(String(c || '').trim()));
-  const date = at(/^(txn|transaction|tran|value)?\.?\s*date$/i);
-  const desc = at(/description|narration|particulars|remarks/i);
-  const cr = at(/^(cr\.?\s*amount|credit(\s*amount)?|deposit(\s*amount)?|cr)$/i);
-  const txn = at(/^(txn|transaction|tran)\.?\s*(no|id|number)\.?$/i);
-  return date >= 0 && desc >= 0 && cr >= 0 ? { date, desc, cr, txn } : null;
+  const cells = row.map(c => String(c || '').replace(/\s+/g, ' ').trim());
+  const plain = cells.map(c => c.replace(/\((₹|inr|rs\.?)\)|₹|\binr\b|\brs\.?(?=\s|$)/gi, '').replace(/\./g, '').replace(/\s+/g, ' ').trim());
+  const at = (re: RegExp, list = plain) => list.findIndex(c => re.test(c));
+  const dates = plain.map((c, i) => (/^(txn|transaction|tran|posting|post|value)?\s*date\b/i.test(c) ? i : -1)).filter(i => i >= 0);
+  const date = dates.find(i => !/^value/i.test(plain[i])) ?? dates[0] ?? -1;   // the transaction date before the value date
+  const desc = at(/description|narration|particulars|remarks|details/i);
+  let cr = at(/^(cr|credit|deposit)s?( amt| amount)?$/i);
+  if (cr < 0) cr = at(/^amount \(?cr\)?$|^(cr|credit|deposit) amount\b/i);
+  const amount = cr < 0 ? at(/^(txn |transaction )?amount$/i) : -1;
+  const type = at(/^(dr ?\/ ?cr|cr ?\/ ?dr|d ?\/ ?c|c ?\/ ?d|(txn |transaction )?type|credit ?\/ ?debit|debit ?\/ ?credit)$/i);
+  const txn = at(/^(txn|transaction|tran)\s*(no|id|number|ref( no)?)$/i);
+  if (date < 0 || desc < 0) return null;
+  if (cr >= 0) return { date, desc, cr, txn, amount: -1, type: -1 };
+  if (amount >= 0) return { date, desc, cr: -1, txn, amount, type };
+  return null;
+}
+// A short fingerprint of a bank text (a key for credits that have no UTR and no Txn No)
+const shortHash = (s: string) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+
+/** Rows of cells written as CSV text (an Excel or PDF statement goes through the same readers as a CSV) */
+export function rowsToCsv(rows: string[][]): string {
+  return rows.map(r => r.map(c => { const v = String(c ?? ''); return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }).join(',')).join('\n');
 }
 
 /**
@@ -90,7 +109,14 @@ export function parsePnbStatement(text: string): BankCredit[] {
     const heading = headingColumns(r);
     if (heading) { cols = heading; continue; }
     if (cols && isoFromDmy(r[cols.date] || '')) {
-      txn = cols.txn >= 0 ? r[cols.txn] || '' : ''; date = isoFromDmy(r[cols.date]); desc = r[cols.desc] || ''; cr = money(r[cols.cr]);
+      txn = cols.txn >= 0 ? r[cols.txn] || '' : ''; date = isoFromDmy(r[cols.date]); desc = r[cols.desc] || '';
+      if (cols.cr >= 0) cr = money(r[cols.cr]);
+      else {
+        // One Amount column: a credit when its Dr/Cr column (or the amount itself) says Cr
+        const amt = String(r[cols.amount] || '');
+        const kind = cols.type >= 0 ? String(r[cols.type] || '') : (amt.match(/\b(cr|dr)\.?\s*$/i)?.[1] || '');
+        cr = /^\s*(cr|credit|c)\b/i.test(kind) ? money(amt.replace(/\b(cr|dr)\.?\s*$/i, '')) : 0;
+      }
     } else if (r.length >= 8 && /^\d{2}\/\d{2}\/\d{4}$/.test((r[1] || '').trim())) {
       txn = r[0]; date = isoFromDmy(r[1]); desc = r[2]; cr = money(r[6]);
     } else if (r.length >= 14 && /^\d{2}-\d{2}-\d{4}$/.test((r[3] || '').trim())) {
@@ -99,7 +125,7 @@ export function parsePnbStatement(text: string): BankCredit[] {
     if (!date || cr <= 0) continue;
     const n = readNarration(desc.trim());
     out.push({
-      key: n.utr || `${txn.trim()}_${Math.round(cr)}`,
+      key: n.utr || (txn.trim() ? `${txn.trim()}_${Math.round(cr)}` : `N${date.replace(/-/g, '')}_${Math.round(cr)}_${shortHash(desc.trim())}`),
       txn_no: txn.trim(), credit_date: date, amount: Math.round(cr * 100) / 100, narration: desc.trim(),
       payer_name: n.name, payer_bank: n.bank, payer_vpa: n.vpa, payer_mobile: n.mobile
     });
@@ -108,11 +134,32 @@ export function parsePnbStatement(text: string): BankCredit[] {
 }
 
 // PhonePe business statement: "Received from <name>" with the UTR the PNB line carries too
+// (the known PhonePe CSV layout first; any other layout by its headings: UTR, Type/Credit-Debit, name/details, Amount)
 export function parsePhonePeStatement(text: string): PhonePeCredit[] {
-  return parseCsv(text.replace(/^﻿/, ''))
+  const rows = parseCsv(text.replace(/^﻿/, ''));
+  const known = rows
     .filter(r => r.length > 7 && r[5]?.trim() === 'CREDIT')
     .map(r => ({ utr: String(r[4] || '').trim().replace(/^0+/, ''), name: String(r[2] || '').replace(/^Received from\s+/i, '').trim(), amount: money(r[7]) }))
     .filter(r => r.utr);
+  if (known.length) return known;
+  const clean = rows.map(r => r.map(c => String(c ?? '').replace(/^'+/, '').replace(/\s+/g, ' ').trim()));
+  const hi = clean.findIndex(r => r.some(c => /utr|bank ref|rrn/i.test(c)) && r.some(c => /amount/i.test(c)));
+  if (hi < 0) return [];
+  const head = clean[hi].map(h => h.toLowerCase());
+  const col = (...res: RegExp[]) => { for (const re of res) { const i = head.findIndex(h => re.test(h)); if (i >= 0) return i; } return -1; };
+  const utr = col(/utr/, /bank ref/, /rrn/);
+  const amount = col(/^amount/, /amount/);
+  const type = col(/^(txn |transaction )?type$/, /credit ?\/ ?debit|debit ?\/ ?credit|dr ?\/ ?cr|cr ?\/ ?dr/);
+  const name = col(/received from|payer|sender|customer name|from/, /details|description|name/);
+  const out: PhonePeCredit[] = [];
+  for (const r of clean.slice(hi + 1)) {
+    const u = String(r[utr] || '').replace(/\D/g, '').replace(/^0+/, '');
+    const who = String(name >= 0 ? r[name] || '' : '');
+    const kind = type >= 0 ? String(r[type] || '') : '';
+    if (!u || (type >= 0 ? !/^(cr|credit|received)/i.test(kind) : !/received from/i.test(who))) continue;
+    out.push({ utr: u, name: who.replace(/^(Received from|Paid by)\s+/i, '').trim(), amount: money(String(r[amount] || '')) });
+  }
+  return out;
 }
 
 // Paytm for Business payments report: one row per customer payment, settled to the bank as one

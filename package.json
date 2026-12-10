@@ -15,7 +15,7 @@
     "test:fonts": "npx tsx tests/font_trim.ts && npx tsx tests/compact_rows.ts",
     "test:dates": "npx tsx tests/date_input.ts && npx tsx tests/slash_date.ts",
     "test:bills": "npx tsx tests/preprinted_split.ts",
-    "test:bank": "npx tsx tests/bank_match.ts && npx tsx tests/name_index.ts && npx tsx tests/day_sheet_range.ts && npx tsx tests/gpay_statement.ts && npx tsx tests/upi_books.ts",
+    "test:bank": "npx tsx tests/bank_match.ts && npx tsx tests/name_index.ts && npx tsx tests/day_sheet_range.ts && npx tsx tests/gpay_statement.ts && npx tsx tests/upi_books.ts && npx tsx tests/statement_files.ts",
     "test:msearch": "npx tsx tests/mobile_search.ts && npx tsx tests/closed_customer.ts && npx tsx tests/customer_rank.ts && npx tsx tests/rank_speed.ts",
     "test:app": "npx tsx tests/app_access.ts && npx tsx tests/bt_raster.ts && npx tsx tests/statement.ts",
     "test:paytm": "npx tsx tests/paytm_csv.ts"

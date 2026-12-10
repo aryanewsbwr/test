@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { readPackage, packageTotals } from '@/lib/bankMilanPackage';
 import { useWindowActive } from '@/components/MdiWindow';
 import { allCustomers, CachedCustomer, searchCustomers } from '@/lib/customerCache';
+import { statementCsv, statementRows, STATEMENT_ACCEPT } from '@/lib/statementFile';
+import { parseGpayRows } from '@/lib/gpayStatement';
 import { HAWKER_CODES, parseCsv, parsePhonePeStatement, parsePnbStatement, parsePaytmStatement, withoutOwnDeposits } from '@/lib/bankMilan';
 import { afterUtr, printRegister, SHEET_ORDERS, type SheetOrder } from '@/lib/bankRegisterPrint';
 import { nameReceiptHtml, pendingCheckHtml, printHtml, openHtml } from '@/lib/bankPendingPrint';
@@ -241,8 +243,7 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
   const uploadPaytm = async (file: File) => {
     setMsg({ text: 'Paytm फाइल पढ़ी जा रही है...' });
     try {
-      if (/\.xlsx?$/i.test(file.name)) throw new Error('यह Excel फाइल है। Paytm से रिपोर्ट "CSV" में डाउनलोड करें, या Excel में खोलकर "Save As → CSV" करें।');
-      const { payments, columns, problem } = parsePaytmStatement(await readFile(file));
+      const { payments, columns, problem } = parsePaytmStatement((await statementCsv(file)).csv);
       if (problem || !payments.length) throw new Error(`${problem || 'कोई सफल भुगतान नहीं मिला'}${columns.length ? ` — फाइल के कॉलम: ${columns.slice(0, 12).join(', ')} (यह Claude को भेजें)` : ''}`);
       const call = async (dry: boolean) => {
         const res = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'paytm_import', payments, dry }) });
@@ -275,14 +276,16 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
   const uploadPnb = async (file: File) => {
     setMsg({ text: 'PNB स्टेटमेंट पढ़ा जा रहा है...' });
     try {
-      if (/\.xlsx?$/i.test(file.name)) throw new Error('यह Excel फाइल है। PNB से स्टेटमेंट "CSV" में डाउनलोड करें, या Excel में खोलकर "Save As → CSV" करें, फिर डालें।');
-      const text = await readFile(file);
+      const { csv: text } = await statementCsv(file);
       if (text.includes('भेजने वाला') && text.includes('ग्राहक ID')) throw new Error('यह हिमांशु की पुरानी फाइल (Bank_Milaan_Master.csv) है — इसे दाईं ओर के "पुरानी फाइल" बटन से डालें।');
       const credits = parsePnbStatement(text);
       if (!credits.length) {
         const first = text.split(/\r?\n/).map(l => l.trim()).filter(l => l.replace(/,/g, '')).slice(0, 3).map(l => l.slice(0, 90)).join('  ⏎  ');
-        throw new Error(`इस फाइल (${file.name}) में कोई जमा (Cr) लाइन नहीं पहचानी गई। फाइल की शुरुआत: ${first || '(खाली)'} — यह स्क्रीनशॉट Claude को भेजें।`);
+        throw new Error(`इस फाइल (${file.name}) में कोई जमा (Cr) लाइन नहीं पहचानी गई। फाइल की शुरुआत: ${first || '(खाली)'} — यह फाइल Rahul को भेजें।`);
       }
+      const sum = credits.reduce((t, c) => t + c.amount, 0);
+      const dates = credits.map(c => c.credit_date).sort();
+      if (!confirm(`इस फाइल में ${credits.length} जमा (Cr), कुल ${rupees(sum)} — ${dmy(dates[0])} से ${dmy(dates[dates.length - 1])} तक।\n\nवेबसाइट में डालें? (जो पहले से हैं वे दोबारा नहीं जुड़ेंगी)`)) { setMsg(null); return; }
       const res = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'upload', credits }) });
       const out = await res.json();
       if (!res.ok) throw new Error(out.error);
@@ -294,8 +297,8 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
   const uploadPhonePe = async (file: File) => {
     setMsg({ text: 'PhonePe स्टेटमेंट पढ़ा जा रहा है...' });
     try {
-      const rows = parsePhonePeStatement(await readFile(file)).map(r => ({ utr: r.utr, name: r.name }));
-      if (!rows.length) throw new Error('इस फाइल में कोई CREDIT लाइन नहीं मिली — PhonePe का CSV स्टेटमेंट चुनें');
+      const rows = parsePhonePeStatement((await statementCsv(file)).csv).map(r => ({ utr: r.utr, name: r.name }));
+      if (!rows.length) throw new Error('इस फाइल में कोई आई हुई रकम (CREDIT / UTR) नहीं मिली — PhonePe का स्टेटमेंट चुनें, न पहचाने तो फाइल Rahul को भेजें');
       const res = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'phonepe', rows }) });
       const out = await res.json();
       if (!res.ok) throw new Error(out.error);
@@ -308,14 +311,29 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
   const uploadGpay = async (file: File) => {
     setMsg({ text: 'Google Pay स्टेटमेंट पढ़ा जा रहा है...' });
     try {
-      // The PDF is read on the server (unpdf); sent as base64
+      const after = '(जो जमा अभी PNB से नहीं आईं, उनके नाम PNB फाइल के बाद फिर डालें)';
       const bytes = new Uint8Array(await file.arrayBuffer());
-      let bin = '';
-      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...Array.from(bytes.subarray(i, i + 0x8000)));
-      const res = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'gpay', pdf_base64: btoa(bin) }) });
+      if (String.fromCharCode(...Array.from(bytes.subarray(0, 4))) === '%PDF') {
+        // The Google Pay app's PDF: read on the server as before (sent as base64)
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...Array.from(bytes.subarray(i, i + 0x8000)));
+        const res = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'gpay', pdf_base64: btoa(bin) }) });
+        const out = await res.json();
+        if (res.ok) {
+          setMsg({ text: `Google Pay: ${out.credits} आई हुई रकम (${rupees(out.total)}) — ${out.updated} जमा में पूरा नाम जुड़ा। ${after}` });
+          load(true);
+          return;
+        }
+        if (res.status !== 400 || !/Received from/.test(out.error || '')) throw new Error(out.error);
+        // Another PDF layout (Google Pay for Business...): read as a table below
+      }
+      const { rows: table } = await statementRows(file);
+      const credits = parseGpayRows(table);
+      if (!credits.length) throw new Error('इस फाइल में Google Pay की कोई आई हुई रकम (UPI Transaction ID के साथ) नहीं मिली — न पहचाने तो फाइल Rahul को भेजें');
+      const res = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'phonepe', rows: credits.map(c => ({ utr: c.utr, name: c.name })) }) });
       const out = await res.json();
       if (!res.ok) throw new Error(out.error);
-      setMsg({ text: `Google Pay: ${out.credits} आई हुई रकम (${rupees(out.total)}) — ${out.updated} जमा में पूरा नाम जुड़ा। (जो जमा अभी PNB से नहीं आईं, उनके नाम PNB फाइल के बाद फिर डालें)` });
+      setMsg({ text: `Google Pay: ${credits.length} आई हुई रकम (${rupees(credits.reduce((t, c) => t + c.amount, 0))}) — ${out.updated} जमा में पूरा नाम जुड़ा। ${after}` });
       load(true);
     } catch (err: any) { setMsg({ text: err.message, error: true }); }
   };
@@ -432,10 +450,10 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
             {UPI_RECEIPTS_ON && <option value="norec">पक्के, रसीद बाकी</option>}
             <option value="out">डेटाबेस से बाहर</option>
           </select>
-          {fileButton('⬆ PNB', uploadPnb, 'PNB स्टेटमेंट (CSV) — PNB ONE BIZ से डाउनलोड किया')}
-          {fileButton('⬆ PhonePe', uploadPhonePe, 'PhonePe स्टेटमेंट (CSV) — PhonePe Business का CSV, भेजने वाले का पूरा नाम जोड़ता है')}
-          {fileButton('⬆ GPay PDF', uploadGpay, 'Google Pay स्टेटमेंट (PDF) — Google Pay ऐप का PDF, भेजने वाले का पूरा नाम जोड़ता है (UPI Transaction ID = बैंक का UTR)', '.pdf,application/pdf')}
-          {fileButton('⬆ Paytm', uploadPaytm, 'Paytm स्टेटमेंट (CSV) — Paytm for Business की भुगतान रिपोर्ट, हर Paytm जमा में ग्राहकों के हिस्से अपने-आप जुड़ते हैं')}
+          {fileButton('⬆ PNB', uploadPnb, 'PNB स्टेटमेंट — CSV, Excel या PDF, कोई भी (PNB ONE BIZ / नेट बैंकिंग से डाउनलोड किया)', STATEMENT_ACCEPT)}
+          {fileButton('⬆ PhonePe', uploadPhonePe, 'PhonePe स्टेटमेंट — CSV, Excel या PDF, भेजने वाले का पूरा नाम जोड़ता है', STATEMENT_ACCEPT)}
+          {fileButton('⬆ GPay', uploadGpay, 'Google Pay स्टेटमेंट — PDF, CSV या Excel, भेजने वाले का पूरा नाम जोड़ता है (UPI Transaction ID = बैंक का UTR)', STATEMENT_ACCEPT)}
+          {fileButton('⬆ Paytm', uploadPaytm, 'Paytm स्टेटमेंट — CSV, Excel या PDF (Paytm for Business की भुगतान रिपोर्ट), हर Paytm जमा में ग्राहकों के हिस्से अपने-आप जुड़ते हैं', STATEMENT_ACCEPT)}
           <span className="font-bold text-[#800000] ml-2">तारीख</span>
           <DateInput value={from} onValue={v => setFrom(v)} className="px-1 border border-[#7F9DB9] bg-white" />
           <span>से</span>
