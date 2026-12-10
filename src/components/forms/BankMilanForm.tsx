@@ -6,7 +6,7 @@ import { useWindowActive } from '@/components/MdiWindow';
 import { allCustomers, CachedCustomer, searchCustomers } from '@/lib/customerCache';
 import { statementCsv, statementRows, STATEMENT_ACCEPT } from '@/lib/statementFile';
 import { parseGpayRows } from '@/lib/gpayStatement';
-import { HAWKER_CODES, parseCsv, parsePhonePeStatement, parsePnbStatement, parsePaytmStatement, withoutOwnDeposits } from '@/lib/bankMilan';
+import { HAWKER_CODES, parseCsv, parsePhonePeStatement, parsePnbStatement, parsePaytmStatement, parsePaytmUpiRows, rowsToCsv, withoutOwnDeposits } from '@/lib/bankMilan';
 import { afterUtr, printRegister, SHEET_ORDERS, type SheetOrder } from '@/lib/bankRegisterPrint';
 import { nameReceiptHtml, pendingCheckHtml, printHtml, openHtml } from '@/lib/bankPendingPrint';
 import { regionsHtml } from '@/lib/bankRegions';
@@ -243,7 +243,18 @@ export default function BankMilanForm({ onClose }: { onClose: () => void }) {
   const uploadPaytm = async (file: File) => {
     setMsg({ text: 'Paytm फाइल पढ़ी जा रही है...' });
     try {
-      const { payments, columns, problem } = parsePaytmStatement((await statementCsv(file)).csv);
+      const { rows: table } = await statementRows(file);
+      // The Paytm app's UPI statement: each payment is in PNB by itself (UPI Ref No = UTR), so only the full names are added
+      const upi = parsePaytmUpiRows(table);
+      if (upi.length) {
+        const res = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'phonepe', rows: upi.map(c => ({ utr: c.utr, name: c.name })) }) });
+        const out = await res.json();
+        if (!res.ok) throw new Error(out.error);
+        setMsg({ text: `Paytm: ${upi.length} आई हुई रकम (${rupees(upi.reduce((t, c) => t + c.amount, 0))}) — ${out.updated} जमा में पूरा नाम जुड़ा। (जो जमा अभी PNB से नहीं आईं, उनके नाम PNB फाइल के बाद फिर डालें)` });
+        load(true);
+        return;
+      }
+      const { payments, columns, problem } = parsePaytmStatement(rowsToCsv(table));
       if (problem || !payments.length) throw new Error(`${problem || 'कोई सफल भुगतान नहीं मिला'}${columns.length ? ` — फाइल के कॉलम: ${columns.slice(0, 12).join(', ')} (यह Claude को भेजें)` : ''}`);
       const call = async (dry: boolean) => {
         const res = await fetch('/api/bank-milan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'paytm_import', payments, dry }) });

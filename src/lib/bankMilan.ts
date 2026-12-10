@@ -256,3 +256,40 @@ export function withoutOwnDeposits<T extends { key: string; parent_key?: string 
   const own = new Set(rows.filter(isOwnDeposit).map(r => r.key));
   return rows.filter(r => !own.has(r.key) && !(r.parent_key && own.has(r.parent_key)));
 }
+
+/**
+ * The Paytm app's own UPI statement ("Paytm_UPI_Statement_….xlsx / .pdf", 10 Dec 2026): one line per payment with
+ * the sender's name and "UPI Ref No", which is the UTR of the same payment on the PNB statement (each Paytm payment
+ * reaches PNB by itself). Only money received (+). Excel: a table (Date, Time, Transaction Details, …, Amount,
+ * UPI Ref No.). PDF: each payment over a few lines ("08 Dec" + name + "+ Rs.180", then "UPI Ref No: …").
+ */
+export function parsePaytmUpiRows(rows: string[][]): PhonePeCredit[] {
+  const out: PhonePeCredit[] = [];
+  const seen = new Set<string>();
+  const add = (utr: string, name: string, amount: number) => {
+    const u = utr.replace(/\D/g, '').replace(/^0+/, '');
+    if (u.length < 6 || !name.trim() || !(amount > 0) || seen.has(u)) return;
+    seen.add(u);
+    out.push({ utr: u, name: name.replace(/\s+/g, ' ').trim(), amount });
+  };
+  const amountOf = (s: string) => { const m = String(s || '').replace(/\s+/g, '').match(/^([+-])?(?:Rs\.?|₹)?([\d,]+(?:\.\d+)?)$/i); return m ? (m[1] === '-' ? -1 : 1) * Number(m[2].replace(/,/g, '')) : NaN; };
+  const clean = rows.map(r => r.map(c => String(c ?? '').replace(/\s+/g, ' ').trim()));
+  // Table (Excel / CSV)
+  const hi = clean.findIndex(r => r.some(c => /^upi ref/i.test(c)) && r.some(c => /^amount/i.test(c)));
+  if (hi >= 0) {
+    const h = clean[hi].map(c => c.toLowerCase());
+    const ref = h.findIndex(c => /^upi ref/.test(c)), amt = h.findIndex(c => /^amount/.test(c));
+    const name = h.findIndex(c => /^transaction details/.test(c));
+    for (const r of clean.slice(hi + 1)) { const v = amountOf(r[amt]); if (v > 0) add(r[ref] || '', r[name] || '', v); }
+    return out;
+  }
+  // PDF lines: a payment starts at a line with a "+ Rs.…" / "- Rs.…" amount; its "UPI Ref No:" follows within a few lines
+  let cur: { name: string; amount: number } | null = null;
+  for (const r of clean) {
+    const money = r.map(amountOf).find(v => !Number.isNaN(v) && r.some(c => /^[+-]\s*Rs/i.test(c)));
+    if (money !== undefined && /^\d{1,2} [A-Za-z]{3}/.test(r[0] || '')) { cur = { name: r[1] || '', amount: money }; continue; }
+    const ref = r.join(' ').match(/UPI Ref No:?\s*(\d{6,})/i);
+    if (ref && cur) { if (cur.amount > 0) add(ref[1], cur.name, cur.amount); cur = null; }
+  }
+  return out;
+}

@@ -1,6 +1,6 @@
 // Statement uploads in any format (10 Dec 2026): CSV layouts by heading, tab/semicolon text, HTML "xls",
 // .xlsx (zip built here), PDF rows rebuilt from word positions. Made-up data only.
-import { parsePnbStatement, parsePhonePeStatement, parsePaytmStatement, rowsToCsv } from '../src/lib/bankMilan';
+import { parsePnbStatement, parsePhonePeStatement, parsePaytmStatement, parsePaytmUpiRows, rowsToCsv } from '../src/lib/bankMilan';
 import { parseGpayRows } from '../src/lib/gpayStatement';
 import { htmlTableRows, readXlsx, serialToDmy } from '../src/lib/xlsxRead';
 import { pdfItemsToRows, type PdfItem } from '../src/lib/pdfRows';
@@ -74,6 +74,21 @@ const check = (name: string, ok: boolean, got?: unknown) => { console.log(`${ok 
 {
   const p = parsePaytmStatement(rowsToCsv([['Transaction Date', 'Customer Name', 'Amount', 'Status', 'RRN'], ['09/12/2026 10:00', 'TEST TEN', '120', 'SUCCESS', '1']]));
   check('Paytm rows', p.payments.length === 1 && p.payments[0].amount === 120, p);
+}
+
+// ---- Paytm app UPI statement: Excel table and PDF lines
+{
+  const x = parsePaytmUpiRows([['Paytm Statement for :', "9 SEP'26 - 8 DEC'26"], ['Money Received (Amount in Rs.)', '+500.00'],
+    ['Date', 'Time', 'Transaction Details', 'Other Transaction Details (UPI ID or A/c No)', 'Your Account', 'Amount', 'UPI Ref No.', 'Order ID'],
+    ['14/09/2026', '12:06:33', 'Test Sixteen', '******1111@ptyes on Paytm', 'Other UPI App - PhonePe', '+375.00', '611100022233', ''],
+    ['15/09/2026', '10:00:00', 'Shop', 'x', 'Other UPI App - PhonePe', '-50.00', '611100022244', ''],
+    ['16/09/2026', '10:00:00', 'Test Seventeen', 'y', 'Other UPI App - PhonePe', '+1,125.00', '611100022255', '']]);
+  check('Paytm app Excel: received only, UPI Ref No = UTR', x.length === 2 && x[0].utr === '611100022233' && x[0].name === 'Test Sixteen' && x[1].amount === 1125, x);
+  const p = parsePaytmUpiRows([['Date &'], ['Transaction Details', 'Notes & Tags', 'Your Account', 'Amount'], ['Time'],
+    ['08 Dec', 'Test Eighteen', 'Tag:', 'Other UPI', '+ Rs.180'], ['5:17 PM'], ['UPI ID: ******1355@ptsbi on', '# Money Received', 'App -'], ['UPI Ref No: 634400011122', 'PhonePe'],
+    ['07 Dec', 'Some Shop', 'Tag:', 'Other UPI', '- Rs.90'], ['UPI Ref No: 634400011133', 'PhonePe'],
+    ['06 Dec', 'Test Nineteen', 'Tag:', 'Other UPI', '+ Rs.1,140'], ['2:02 PM'], ['UPI Ref No: 634400011144', 'PhonePe'], ['Page 1 of 4']]);
+  check('Paytm app PDF lines', p.length === 2 && p[0].utr === '634400011122' && p[0].name === 'Test Eighteen' && p[0].amount === 180 && p[1].amount === 1140, p);
 }
 
 // ---- text with tabs / semicolons
