@@ -7,6 +7,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { renderSingleThermalBillHtml, printBillsThermal58mm, THERMAL_58MM_CSS, renderPaymentReceiptHtml, printPaymentReceipt58mm, slipAmounts, type PaymentSlip } from '@/lib/billThermalExport';
 import { startKeepAwake } from '@/lib/keepAwake';
+import { roundToFoxProRule } from '@/lib/billingEngine';
 import { bluetoothPossible, printOnBluetooth, explainBluetoothError, checkPrinter, bleForgets } from '@/lib/btPrinter';
 
 type View = 'loading' | 'login' | 'home' | 'search' | 'customer' | 'pay' | 'confirm' | 'done' | 'dues' | 'voice' | 'later'
@@ -42,7 +43,7 @@ const showDate = (iso: string) => (iso ? iso.split('-').reverse().join('/') : ''
 
 const C = { navy: '#13315c', green: '#1a7340', orange: '#c2410c', red: '#9f1d1d', cream: '#f8f5ef', line: '#e7e1d6', ink: '#1f2328', grey: '#5f6670' };
 // A no-break space after ₹: the app's font draws ₹ wider than its slot, so it ran into the first digit
-const rupees = (n: number) => `₹ ${Math.round(Math.abs(n)).toLocaleString('en-IN')}`;
+const rupees = (n: number) => `₹ ${roundToFoxProRule(Math.abs(Number(n) || 0)).toLocaleString('en-IN')}`; // rounded as the printed bill (>= 25 paise up)
 const today = () => { const d = new Date(); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; };
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const wa = (phone: string, text: string) => `https://wa.me/91${phone}?text=${encodeURIComponent(text)}`;
@@ -761,8 +762,8 @@ function Pay({ c, payment, setPayment, back, next }: { c: Customer; payment: Pay
           <button onClick={speak} aria-label={T('बोलकर राशि')} className="w-[60px] h-[60px] rounded-full flex items-center justify-center" style={{ background: listening ? C.red : C.orange }}><Icon name="mic" color="#fff" /></button>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <button disabled={!(c.balance > 1)} onClick={() => set({ amount: String(Math.round(c.balance)) })} className="min-h-[54px] rounded-full bg-white border text-[19px] font-bold disabled:opacity-40" style={{ borderColor: C.line }}>{T('पूरा बकाया')}</button>
-          <button disabled={!(c.bill && c.bill.amount > 0 && c.balance > 1)} onClick={() => c.bill && set({ amount: String(Math.round(Math.min(c.bill.amount, c.balance))) })} className="min-h-[54px] rounded-full bg-white border text-[19px] font-bold disabled:opacity-40" style={{ borderColor: C.line }}>{T('इस महीने का')}</button>
+          <button disabled={!(c.balance > 1)} onClick={() => set({ amount: String(roundToFoxProRule(c.balance)) })} className="min-h-[54px] rounded-full bg-white border text-[19px] font-bold disabled:opacity-40" style={{ borderColor: C.line }}>{T('पूरा बकाया')}</button>
+          <button disabled={!(c.bill && c.bill.amount > 0 && c.balance > 1)} onClick={() => c.bill && set({ amount: String(roundToFoxProRule(Math.min(c.bill.amount, c.balance))) })} className="min-h-[54px] rounded-full bg-white border text-[19px] font-bold disabled:opacity-40" style={{ borderColor: C.line }}>{T('इस महीने का')}</button>
         </div>
         <div className="grid grid-cols-2 gap-3">
           {(['cash', 'upi'] as const).map(m => (
