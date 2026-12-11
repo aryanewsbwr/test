@@ -2,7 +2,7 @@
 
 import { fetchRateTables } from '@/lib/rateTables';
 import { loadCompany } from '@/lib/companyInfo';
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import MdiWindow, { WinState } from './MdiWindow';
 import { 
   Users, 
@@ -187,6 +187,17 @@ export default function VB6DesktopLayout({ user, onLogout }: VB6DesktopLayoutPro
     };
   }, [desktop2]);
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
+  // An open menu closes when the mouse is pressed anywhere outside the menu bar (on the desktop, a
+  // window, the title bar). Capture phase, so a window that stops clicks from bubbling still closes it.
+  const menuBarRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (activeMenu === null) return;
+    const closeOutside = (e: PointerEvent) => {
+      if (menuBarRef.current && !menuBarRef.current.contains(e.target as Node)) setActiveMenu(null);
+    };
+    document.addEventListener('pointerdown', closeOutside, true);
+    return () => document.removeEventListener('pointerdown', closeOutside, true);
+  }, [activeMenu]);
 
   // Core Static Lists
   const [publications, setPublications] = useState<Publication[]>([]);
@@ -434,7 +445,7 @@ export default function VB6DesktopLayout({ user, onLogout }: VB6DesktopLayoutPro
       </div>
 
       {/* Classic VB6 Top Menu Bar */}
-      <div className="d2-menubar bg-[#ECE9D8] border-b border-[#808080] px-2 py-0.5 flex items-center gap-1 text-xs select-none relative z-40">
+      <div ref={menuBarRef} className="d2-menubar bg-[#ECE9D8] border-b border-[#808080] px-2 py-0.5 flex items-center gap-1 text-xs select-none relative z-40">
         
         {/* 1. Master Menu */}
         <div className="relative">
