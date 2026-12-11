@@ -135,7 +135,7 @@ export function rasterBytes(gray: Uint8ClampedArray, width: number, height: numb
       }
     }
   }
-  out.push(0x1b, 0x64, 0x04); // ESC d 4: feed 4 lines to tear
+  out.push(0x1b, 0x64, 0x06); // ESC d 6: feed 6 lines so the last line clears the tear bar
   return new Uint8Array(out);
 }
 

@@ -985,10 +985,18 @@ export interface PaymentSlip {
 
 const slipMoney = (n: number) => `₹ ${Math.abs(Number(n) || 0).toFixed(2)}`;
 
+/** Printed amounts on a receipt: the due rounded the way the bill prints it (>= .25 up), and the balance after =
+ *  that rounded due - what was paid. So a ₹103.50 due (bill ₹104) paid with ₹104 shows ₹0, not ₹0.50 advance.
+ *  Only what is shown; the database keeps the exact paise. */
+export function slipAmounts(dueBefore: number, received: number): { before: number; after: number } {
+  const before = roundToFoxProRule(Number(dueBefore) || 0);
+  const after = Math.round((before - (Number(received) || 0)) * 100) / 100;
+  return { before, after };
+}
+
 export function renderPaymentReceiptHtml(p: PaymentSlip): string {
   const c = company();
-  const after = Number(p.balanceAfter) || 0;
-  const before = Number(p.dueBefore) || 0;
+  const { before, after } = slipAmounts(p.dueBefore, p.received);
   return `
     <div class="bill-card">
       <div class="agency-header no-logo">
@@ -1026,6 +1034,7 @@ export function renderPaymentReceiptHtml(p: PaymentSlip): string {
         <div class="footer-query-line">किसी भी जानकारी के लिए:<br>${esc(c.whatsapp)}${c.phone && c.phone !== c.whatsapp ? ` | ${esc(c.phone)}` : ''}</div>
         <div class="footer-thanks-line">धन्यवाद!</div>
       </div>
+      <div style="height:22px"></div>
     </div>`;
 }
 

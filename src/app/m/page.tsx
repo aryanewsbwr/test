@@ -5,7 +5,7 @@
 // Nothing is saved without the जाँच (confirm) screen, and nothing is deleted from here.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { renderSingleThermalBillHtml, printBillsThermal58mm, THERMAL_58MM_CSS, renderPaymentReceiptHtml, printPaymentReceipt58mm, type PaymentSlip } from '@/lib/billThermalExport';
+import { renderSingleThermalBillHtml, printBillsThermal58mm, THERMAL_58MM_CSS, renderPaymentReceiptHtml, printPaymentReceipt58mm, slipAmounts, type PaymentSlip } from '@/lib/billThermalExport';
 import { startKeepAwake } from '@/lib/keepAwake';
 import { bluetoothPossible, printOnBluetooth, explainBluetoothError, checkPrinter, bleForgets } from '@/lib/btPrinter';
 
@@ -792,7 +792,7 @@ function Pay({ c, payment, setPayment, back, next }: { c: Customer; payment: Pay
 
 function Confirm({ c, payment, back, save, message }: { c: Customer; payment: Payment; back: () => void; save: (outsideBook?: boolean) => Promise<'again' | void>; message: { text: string; error?: boolean } }) {
   const amount = Number(payment.amount) || 0;
-  const after = c.balance - amount;
+  const after = slipAmounts(c.balance, amount).after;
   const [saving, setSaving] = useState(false);
   const run = async () => {
     if (saving) return;
@@ -864,13 +864,14 @@ function Done({ c, saved, me, next, home }: { c: Customer; saved: Saved; me: Me;
     dueBefore: Math.round((Number(saved.balance) + Number(saved.amount)) * 100) / 100, received: Number(saved.amount),
     balanceAfter: Number(saved.balance), receivedBy: me.name
   };
-  const text = `आर्यन न्यूज़ एजेंसी, ब्यावर\nरसीद${saved.receipt_no ? ` नं. ${saved.receipt_no}` : ''} · ${today()}\nग्राहक: ${c.name} (#${c.customer_id})\nजमा राशि: ${rupees(saved.amount)}\n${saved.balance > 1 ? `बाकी बकाया: ${rupees(saved.balance)}` : saved.balance < 0 ? `एडवांस: ${rupees(saved.balance)}` : 'कोई बकाया नहीं'}\nधन्यवाद।`;
+  const shownAfter = slipAmounts(slip.dueBefore, slip.received).after;
+  const text = `आर्यन न्यूज़ एजेंसी, ब्यावर\nरसीद${saved.receipt_no ? ` नं. ${saved.receipt_no}` : ''} · ${today()}\nग्राहक: ${c.name} (#${c.customer_id})\nजमा राशि: ${rupees(saved.amount)}\n${shownAfter > 1 ? `बाकी बकाया: ${rupees(shownAfter)}` : shownAfter < 0 ? `एडवांस: ${rupees(shownAfter)}` : 'कोई बकाया नहीं'}\nधन्यवाद।`;
   return (
     <div className="px-5 pt-16 text-center">
       <div className="mx-auto w-[120px] h-[120px] rounded-full flex items-center justify-center" style={{ background: C.green }}><Icon name="check" size={64} color="#fff" /></div>
       <h2 className="text-[32px] font-extrabold mt-6" style={{ color: C.green }}>{rupees(saved.amount)} {en() ? 'collected' : 'जमा हो गए'}</h2>
       <p className="text-[21px] mt-3">{nm(c)}{saved.receipt_no ? ` · ${en() ? 'Receipt' : 'रसीद'} ${saved.receipt_no}` : ''}</p>
-      <p className="text-[19px] mt-2" style={{ color: C.grey }}>अब {saved.balance < 0 ? T('एडवांस') : T('बकाया')} {rupees(saved.balance)}</p>
+      <p className="text-[19px] mt-2" style={{ color: C.grey }}>अब {shownAfter < 0 ? T('एडवांस') : T('बकाया')} {rupees(shownAfter)}</p>
       <div className="mt-14 space-y-3">
         <BigButton onClick={() => setSlipOpen(true)}>🧾 {T('रसीद प्रिंट (58mm)')}</BigButton>
         {slipOpen && <ReceiptPreview slip={slip} close={() => setSlipOpen(false)} />}
