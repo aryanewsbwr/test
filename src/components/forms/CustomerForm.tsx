@@ -6,6 +6,7 @@ import DiscontinueForm from './DiscontinueForm';
 import { useWindowActive } from '@/components/MdiWindow';
 import { Users, Plus } from 'lucide-react';
 import { Customer, CustomerDetail, Publication, Hawker, Region } from '@/lib/types';
+import { addressWithMobile, displayPhones } from '@/lib/phoneNumbers';
 
 // The customer's billing number is the FIRST number in the Hindi address (the old software keeps it
 // there), and the phone box always shows it. A mobile number is 10 digits starting with 6, 7, 8 or 9;
@@ -17,12 +18,15 @@ const withFirstNumber = (text: any, mobile: string) => {
   const t = String(text ?? '');
   return FIRST_NUMBER.test(t) ? t.replace(FIRST_NUMBER, mobile) : [mobile, t.trim()].filter(Boolean).join(' ');
 };
-// The phone box from the address: its first number when that is a mobile number, empty when it is
-// wrong, and the phone as it was when the address has no number at all
+// The phone box from the address: its first number when that is a mobile number, and the saved phone
+// (as people read it, without the 91) when the address has no number or a wrong one. A wrong number
+// in the address must not empty the box: saving would then wipe a number entered in Mobile Numbers.
 const phoneFromAddress = (phone: any, hindiAdd: any) => {
   const n = firstNumber(hindiAdd);
-  if (!n) return String(phone ?? '');
-  return isMobile(n) ? n : '';
+  if (n && isMobile(n)) return n;
+  const saved = displayPhones(String(phone ?? ''));
+  if (!n) return saved;
+  return isMobile(firstNumber(saved)) ? saved : '';
 };
 import { cleanOrTransliterateHindi, englishToHindiPhonetic, transliterateToHindiAsync } from '@/lib/transliteration';
 import DateInput from '@/components/DateInput';
@@ -745,7 +749,9 @@ export default function CustomerForm({
       name_eng: nameEng,
       name_hindi: hindiName,
       add1,
-      hindi_add: hindiAdd,
+      // A valid phone goes into the address too when the address's number is wrong or missing,
+      // so the address and the phone box always agree (a 6-digit PIN code is never touched)
+      hindi_add: isMobile(firstNumber(phone)) ? addressWithMobile(hindiAdd, firstNumber(phone)) : hindiAdd,
       phone,
       region_id: regionId,
       security_deposit: Number(securityDeposit),
@@ -766,6 +772,8 @@ export default function CustomerForm({
 
       const savedCust = data.customer || updatedCust;
       if (dueChanged) setOpeningDue(dueTyped);
+      // The address may have got the phone number on saving: show it as saved
+      if (updatedCust.hindi_add !== hindiAdd) setHindiAdd(String(updatedCust.hindi_add ?? ''));
       if (savedCust.customer_id) {
         setSelectedCustId(savedCust.customer_id);
       }
@@ -1009,7 +1017,9 @@ export default function CustomerForm({
               const addNum = firstNumber(hindiAdd);
               const phoneNum = firstNumber(phone);
               const msg = addNum && !isMobile(addNum)
-                ? `पते का पहला नंबर गलत है: ${addNum} (${addNum.length} अंक) — मोबाइल 10 अंक का, 6/7/8/9 से शुरू। ठीक करने तक फ़ोन खाली रहेगा।`
+                ? isMobile(phoneNum)
+                  ? `पते का पहला नंबर गलत है: ${addNum} (${addNum.length} अंक) — सेव करने पर पते में ${phoneNum} लिख दिया जाएगा।`
+                  : `पते का पहला नंबर गलत है: ${addNum} (${addNum.length} अंक) — मोबाइल 10 अंक का, 6/7/8/9 से शुरू। फ़ोन में सही नंबर लिखें।`
                 : phone.trim() && !isMobile(phoneNum)
                   ? `फ़ोन नंबर गलत है: ${phoneNum || phone} — 10 अंक, 6/7/8/9 से शुरू होना चाहिए।`
                   : '';

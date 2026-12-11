@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '@/lib/supabaseAdmin';
 import { currentUser, refuseWithout } from '@/lib/auth';
-import { normalizePhones } from '@/lib/phoneNumbers';
+import { addressWithMobile, normalizePhones } from '@/lib/phoneNumbers';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,13 +54,21 @@ export async function POST(request: NextRequest) {
 
     const { data: customers, error: readErr } = await supabase
       .from('customer')
-      .select('customer_id, name_eng, region_id, phone')
+      .select('customer_id, name_eng, region_id, phone, hindi_add')
       .in('customer_id', Array.from(wanted.keys()));
     if (readErr) throw new Error(`Could not read customers: ${readErr.message}`);
 
     const user = await currentUser(request);
     const historyRows: any[] = [];
     const changedElsewhere: number[] = [];
+    // The customer master shows the first number in the Hindi address as the mobile, so the
+    // address gets the new number too (a wrong or short number there is replaced)
+    const newAddress = new Map<number, string>();
+    for (const c of customers || []) {
+      const entry = wanted.get(Number(c.customer_id))!;
+      const fixed = addressWithMobile(c.hindi_add, entry.phone);
+      if (fixed !== String(c.hindi_add ?? '')) newAddress.set(Number(c.customer_id), fixed);
+    }
     for (const c of customers || []) {
       const entry = wanted.get(Number(c.customer_id))!;
       const stored = String(c.phone || '').trim();
@@ -93,7 +101,10 @@ export async function POST(request: NextRequest) {
     const saved: Record<number, string> = {};
     const failed: number[] = [];
     for (const row of logged || []) {
-      const { error } = await supabase.from('customer').update({ phone: row.new_phone }).eq('customer_id', row.customer_id);
+      const id = Number(row.customer_id);
+      const { error } = await supabase.from('customer')
+        .update(newAddress.has(id) ? { phone: row.new_phone, hindi_add: newAddress.get(id) } : { phone: row.new_phone })
+        .eq('customer_id', row.customer_id);
       if (error) {
         failed.push(Number(row.customer_id));
         await supabase.from(HISTORY_TABLE).delete().eq('id', row.id);

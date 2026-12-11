@@ -10,6 +10,7 @@ import { rankCustomers } from '@/lib/customerRank';
 import { fySuffix, fyStartYear } from '@/lib/financialYear';
 import { refreshBalances } from '@/lib/refreshBalances';
 import { balancesFor } from '@/lib/mobile';
+import { normalizePhones } from '@/lib/phoneNumbers';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const isDues = (m: any) => String(m ?? '').trim().toLowerCase().startsWith('due');
@@ -205,7 +206,7 @@ export async function POST(request: NextRequest) {
   if (refused) return refused;
   try {
     const body = await request.json();
-    const { customer_id, name_eng, name_hindi, add1, hindi_add, phone, region_id = 1, security_deposit = 0, dueamount = 0, priority = 1, opening_due, ...rest } = body;
+    const { customer_id, name_eng, name_hindi, add1, hindi_add, phone: typedPhone, region_id = 1, security_deposit = 0, dueamount = 0, priority = 1, opening_due, ...rest } = body;
 
     if (!name_eng || !name_eng.trim()) {
       return NextResponse.json({ error: 'Customer English Name is required' }, { status: 400 });
@@ -228,6 +229,9 @@ export async function POST(request: NextRequest) {
     if (!isUpdate) finalId = await nextId('customer', 'customer_id');
 
     const cleanSecDep = isNaN(Number(security_deposit)) ? 0 : Number(security_deposit);
+    // Stored as 91 + 10 digits, as Mobile Numbers saves it (WhatsApp sending needs that form); a number
+    // that is not a valid mobile is kept as typed
+    const phone = normalizePhones(String(typedPhone ?? '')) ?? String(typedPhone ?? '').trim();
 
     const record = {
       customer_id: finalId,
@@ -267,7 +271,7 @@ export async function POST(request: NextRequest) {
 
     // A number changed here belongs in Numbers > History too. The customer is already saved,
     // so a failure here (History not set up yet) must not report the save as failed.
-    if (isUpdate && oldPhone !== String(phone || '').trim()) {
+    if (isUpdate && (normalizePhones(oldPhone) ?? oldPhone) !== String(phone || '').trim()) {
       const user = await currentUser(request);
       const { error: historyErr } = await supabase.from('customer_phone_history').insert([{
         customer_id: finalId,
