@@ -23,8 +23,13 @@ const withFirstNumber = (text: any, mobile: string) => {
 // in the address must not empty the box: saving would then wipe a number entered in Mobile Numbers.
 const phoneFromAddress = (phone: any, hindiAdd: any) => {
   const n = firstNumber(hindiAdd);
-  if (n && isMobile(n)) return n;
   const saved = displayPhones(String(phone ?? ''));
+  if (n && isMobile(n)) {
+    // The address's number comes first; a second number saved in Mobile Numbers stays (saving the
+    // customer used to drop it). A changed address number replaces the old first number.
+    const list = saved.split(/[,/;]+/).map(s => s.trim()).filter(Boolean);
+    return (list.includes(n) ? [n, ...list.filter(x => x !== n)] : [n, ...list.slice(1)]).join(', ');
+  }
   if (!n) return saved;
   return isMobile(firstNumber(saved)) ? saved : '';
 };
